@@ -1279,15 +1279,14 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                     </span>
 
                     <h2 className="mt-6 text-xl md:text-5xl font-bold tracking-tight text-slate-900">
-                        Seamless integration
-                        <br />
-                        for enhanced efficiency
+                        Centralize your IT operations
                     </h2>
 
                     <p className="mt-2 sm:mt-5 text-slate-600 leading-relaxed">
-                        Connect the NVT Essentials platform with the tools your team already relies on, so
-                        tickets, alerts, and device data flow into one place without
-                        extra manual work.
+                        Manage support requests, device monitoring, antivirus activity, and
+                        subscription billing from one secure dashboard. NVT Essentials brings
+                        together data from our RMM and security services so your team can act
+                        faster with less context switching.
                     </p>
                 </div>
 
