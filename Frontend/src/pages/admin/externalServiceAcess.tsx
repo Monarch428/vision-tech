@@ -95,7 +95,7 @@ const services: ServiceCard[] = [
     title: "Backup Management Portal",
     description: "Manage client backup policies, schedules, and restore operations.",
     credentials: {
-      username: "admin@solo.tech",
+      username: "admin@nvtessentials.com",
       password: "supersecret123",
     },
     portalUrl: "#",

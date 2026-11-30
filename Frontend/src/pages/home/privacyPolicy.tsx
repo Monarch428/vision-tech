@@ -5,7 +5,7 @@ import { ArrowLeft, MapPin, Phone, Mail } from "lucide-react";
 import logo from "../../assets/logo.png";
 
 // NOTE: This is a temporary/placeholder policy generated from the content
-// already on the SOLO marketing site (footer contact details, Security &
+// already on the NVT Essentials platform marketing site (footer contact details, Security &
 // Compliance section, pricing/billing copy). Have this reviewed by an
 // attorney before treating it as your real Privacy Policy.
 
@@ -15,7 +15,7 @@ const sections = [
         body: [
             {
                 sub: "Account Information",
-                text: "When you register for SOLO, we collect information such as your name, email address, phone number, billing address, and payment details.",
+                text: "When you register for the NVT Essentials platform, we collect information such as your name, email address, phone number, billing address, and payment details.",
             },
             {
                 sub: "Device & Monitoring Data",
@@ -98,12 +98,9 @@ const PrivacyPolicy: React.FC = () => {
             <header className="border-b border-slate-100">
                 <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
                     <Link to="/" className="flex items-center gap-3">
-                        <img src={logo} alt="SOLO Logo" className="h-9 w-auto object-contain" />
+                        <img src={logo} alt="NVT Essentials platform logo" className="h-9 w-auto object-contain" />
                         <div className="font-bold text-base">
-                            SOLO
-                            <span className="block text-[11px] font-normal text-slate-400 -mt-1">
-                                Dashboard
-                            </span>
+                            NVT Essentials platform
                         </div>
                     </Link>
 
@@ -134,7 +131,7 @@ const PrivacyPolicy: React.FC = () => {
 
                 <p className="mt-8 text-slate-600 leading-relaxed">
                     New Vision Technologies ("New Vision Technologies," "we," "us," or "our")
-                    operates the SOLO Dashboard Platform (the "Service"), which provides IT
+                    operates the NVT Essentials platform (the "Service"), which provides IT
                     support ticketing, antivirus management, and remote monitoring and
                     management (RMM) services. This Privacy Policy explains how we collect,
                     use, disclose, and safeguard information when you use the Service.

@@ -136,7 +136,7 @@ export default function OtpVerificationPage() {
 
                     {/* Logo */}
                     <div className="flex justify-center mb-2 sm:mb-3">
-                        <img src={logo} alt="SOLO" className="h-6 xs:h-7 sm:h-8 w-auto object-contain" />
+                        <img src={logo} alt="NVT Essentials platform" className="h-6 xs:h-7 sm:h-8 w-auto object-contain" />
                     </div>
 
                     {/* Email icon badge */}

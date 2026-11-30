@@ -5,14 +5,14 @@ import { ArrowLeft, MapPin, Phone, Mail } from "lucide-react";
 import logo from "../../assets/logo.png";
 
 // NOTE: This is a temporary/placeholder Terms & Conditions document generated
-// from the content already on the SOLO marketing site (pricing plans, billing
+// from the content already on the NVT Essentials platform marketing site (pricing plans, billing
 // providers, security features). Have this reviewed by an attorney before
 // treating it as your real Terms.
 
 const sections = [
     {
         heading: "1. The Service",
-        text: "SOLO is a subscription-based platform that provides:",
+        text: "The NVT Essentials platform is a subscription-based platform that provides:",
         list: [
             "Support Ticketing — submitting, tracking, and resolving IT help requests",
             "Antivirus Management — scheduling installations and monitoring protection status",
@@ -98,12 +98,9 @@ const TermsAndConditions: React.FC = () => {
             <header className="border-b border-slate-100">
                 <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
                     <Link to="/" className="flex items-center gap-3">
-                        <img src={logo} alt="SOLO Logo" className="h-9 w-auto object-contain" />
+                        <img src={logo} alt="NVT Essentials platform logo" className="h-9 w-auto object-contain" />
                         <div className="font-bold text-base">
-                            SOLO
-                            <span className="block text-[11px] font-normal text-slate-400 -mt-1">
-                                Dashboard
-                            </span>
+                            NVT Essentials platform
                         </div>
                     </Link>
 
@@ -135,7 +132,7 @@ const TermsAndConditions: React.FC = () => {
 
                 <p className="mt-8 text-slate-600 leading-relaxed">
                     These Terms &amp; Conditions ("Terms") govern your access to and use
-                    of the SOLO Dashboard Platform (the "Service"), operated by New Vision
+                    of the NVT Essentials platform (the "Service"), operated by New Vision
                     Technologies ("New Vision Technologies," "we," "us," or "our"). By
                     creating an account or using the Service, you agree to be bound by
                     these Terms.

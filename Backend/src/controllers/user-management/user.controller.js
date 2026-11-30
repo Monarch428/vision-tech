@@ -127,7 +127,7 @@ const createUser = async (req, res) => {
             <p style="color: #6b7280; font-size: 13px;">
               You can manage this user from the User Management section.
             </p>
-            <p>Thanks,<br/><strong>SOLO Support Team</strong></p>
+            <p>Thanks,<br/><strong>NVT Essentials platform Support Team</strong></p>
           </div>
         `,
         });

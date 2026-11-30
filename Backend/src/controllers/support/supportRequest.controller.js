@@ -75,7 +75,7 @@ const createSupportRequest = async (req, res) => {
               <p style="color: #6b7280; font-size: 13px;">
                 You can view and manage this ticket from the Support Requests section.
               </p>
-              <p>Thanks,<br/><strong>SOLO Support Team</strong></p>
+              <p>Thanks,<br/><strong>NVT Essentials platform Support Team</strong></p>
             </div>
           `,
         });
@@ -230,7 +230,7 @@ const assignTicket = async (req, res) => {
                 </p>
               </div>
               <p style="color: #6b7280; font-size: 13px;">Please review and action this ticket from the Support Requests section.</p>
-              <p>Thanks,<br/><strong>SOLO Support Team</strong></p>
+              <p>Thanks,<br/><strong>NVT Essentials platform Support Team</strong></p>
             </div>
           `,
         });

@@ -102,9 +102,9 @@ const quickActions = [
 
 const faqItems = [
     {
-        question: "What is the SOLO Dashboard Platform?",
+        question: "What is the NVT Essentials platform?",
         answer:
-            "SOLO is a subscription-based platform that unifies IT support ticketing, antivirus management, and remote device monitoring into one secure, self-service portal for individuals and teams.",
+            "The NVT Essentials platform is a subscription-based platform that unifies IT support ticketing, antivirus management, and remote device monitoring into one secure, self-service portal for individuals and teams.",
     },
     {
         question: "How does subscription billing work?",
@@ -117,7 +117,7 @@ const faqItems = [
             "RMM (Remote Monitoring & Management) keeps a live eye on device health, alerts you to issues in real time, and gives you historical performance reports. It's included starting with the Managed Pro plan, covering up to 25 devices.",
     },
     {
-        question: "How secure is my data on SOLO?",
+        question: "How secure is my data on the NVT Essentials platform?",
         answer:
             "All data in transit is encrypted with TLS, passwords are hashed and never stored in plaintext, and access is enforced through role-based permissions with full audit logging on every admin action.",
     },
@@ -469,7 +469,7 @@ const legalLinks = [
     { label: "Terms & Conditions", href: "/terms-conditions" },
 ];
 
-const SoloLandingPage: React.FC = () => {
+const NvtEssentialsPlatformLandingPage: React.FC = () => {
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [activeModule, setActiveModule] = useState(platformModules[0].label);
     const [billingPeriod, setBillingPeriod] = useState<"monthly" | "yearly">("monthly");
@@ -501,7 +501,7 @@ const SoloLandingPage: React.FC = () => {
                     <Link to="/new-user" className="flex items-center gap-3">
                         <img
                             src={logo}
-                            alt="SOLO Logo"
+                            alt="NVT Essentials platform logo"
                             className="h-10 w-auto object-contain"
                         />
 
@@ -620,7 +620,7 @@ const SoloLandingPage: React.FC = () => {
                 </h1>
 
                 <p className="mt-6 text-slate-600 max-w-xl mx-auto leading-relaxed">
-                    SOLO is a subscription-based platform that unifies IT support
+                    The NVT Essentials platform is a subscription-based platform that unifies IT support
                     ticketing, antivirus management, and remote device monitoring into
                     one secure, self-service portal.
                 </p>
@@ -651,7 +651,7 @@ const SoloLandingPage: React.FC = () => {
                         <span className="w-3 h-3 rounded-full bg-slate-600" />
                         <span className="w-3 h-3 rounded-full bg-slate-600" />
                         <span className="mx-auto text-[11px] text-slate-400">
-                            app.solo-dashboard.com
+                            NVT Essentials platform
                         </span>
                     </div>
 
@@ -829,7 +829,7 @@ const SoloLandingPage: React.FC = () => {
                     </h2>
 
                     <p className="mt-2 sm:mt-5 text-slate-600 leading-relaxed">
-                        SOLO standardizes your IT workflows across support, security, and
+                        The NVT Essentials platform standardizes your IT workflows across support, security, and
                         monitoring all under one subscription.
                     </p>
                 </div>
@@ -1000,7 +1000,7 @@ const SoloLandingPage: React.FC = () => {
                     </h2>
 
                     <p className="mt-2 sm:mt-5 text-slate-600 leading-relaxed">
-                        SOLO gets your team operational in minutes, not weeks.
+                        The NVT Essentials platform gets your team operational in minutes, not weeks.
                     </p>
                 </div>
 
@@ -1216,7 +1216,7 @@ const SoloLandingPage: React.FC = () => {
                     </h2>
 
                     <p className="mt-2 sm:mt-5 text-slate-600 leading-relaxed">
-                        SOLO is built with security as a first principle, not an afterthought.
+                        The NVT Essentials platform is built with security as a first principle, not an afterthought.
                     </p>
                 </div>
 
@@ -1262,11 +1262,11 @@ const SoloLandingPage: React.FC = () => {
             {/* Integrations */}
             <section id="integrations" className="max-w-6xl mx-auto px-6 pb-24 scroll-mt-6">
                 <style>{`
-        @keyframes solo-orbit-spin {
+        @keyframes nvt-essentials-orbit-spin {
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }
         }
-        @keyframes solo-orbit-spin-reverse {
+        @keyframes nvt-essentials-orbit-spin-reverse {
             from { transform: rotate(0deg); }
             to { transform: rotate(-360deg); }
         }
@@ -1285,7 +1285,7 @@ const SoloLandingPage: React.FC = () => {
                     </h2>
 
                     <p className="mt-2 sm:mt-5 text-slate-600 leading-relaxed">
-                        Connect SOLO with the tools your team already relies on, so
+                        Connect the NVT Essentials platform with the tools your team already relies on, so
                         tickets, alerts, and device data flow into one place without
                         extra manual work.
                     </p>
@@ -1323,7 +1323,7 @@ const SoloLandingPage: React.FC = () => {
                         <div
                             key={`orbit-${id}`}
                             className="absolute inset-0"
-                            style={{ animation: `solo-orbit-spin ${durationS}s linear infinite` }}
+                            style={{ animation: `nvt-essentials-orbit-spin ${durationS}s linear infinite` }}
                         >
                             {nodes.map(({ icon: Icon, left, top, color }, i) => (
                                 <div
@@ -1337,7 +1337,7 @@ const SoloLandingPage: React.FC = () => {
                                 >
                                     <div
                                         style={{
-                                            animation: `solo-orbit-spin-reverse ${durationS}s linear infinite`,
+                                            animation: `nvt-essentials-orbit-spin-reverse ${durationS}s linear infinite`,
                                         }}
                                         className="flex items-center justify-center"
                                     >
@@ -1370,7 +1370,7 @@ const SoloLandingPage: React.FC = () => {
 
                 <div className="mt-8 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
                     <div>
-                        <p className="text-sm font-bold text-emerald-950">Try SOLO free before choosing a paid plan</p>
+                        <p className="text-sm font-bold text-emerald-950">Try the NVT Essentials platform free before choosing a paid plan</p>
                         <p className="mt-1 text-sm text-emerald-900">Explore the dashboard, add one device profile, submit basic support requests, use self-help tools, and view your billing workspace. No card required.</p>
                     </div>
                     <Link to="/new-user" className="shrink-0 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors">
@@ -1550,7 +1550,7 @@ const SoloLandingPage: React.FC = () => {
                     </h2>
 
                     <p className="mt-4 sm:mt-5 text-sm sm:text-base text-emerald-50/90 max-w-xl mx-auto leading-relaxed">
-                        Join IT teams using SOLO to deliver faster, more reliable managed
+                        Join IT teams using the NVT Essentials platform to deliver faster, more reliable managed
                         services — with full visibility from first ticket to resolved.
                     </p>
 
@@ -1668,4 +1668,4 @@ const SoloLandingPage: React.FC = () => {
     );
 };
 
-export default SoloLandingPage;
+export default NvtEssentialsPlatformLandingPage;

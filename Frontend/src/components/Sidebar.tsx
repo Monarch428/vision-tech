@@ -158,7 +158,7 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
             <span className="text-[11px] font-bold text-green-800 tracking-tight">NVT</span>
           </div>
 
-          {/* SOLO text — hidden when collapsed */}
+          {/* NVT Essentials platform text — hidden when collapsed */}
           {!isCollapsed && (
             <div className="ml-3 overflow-hidden flex-1 min-w-0">
               <h2 className="text-[12px] font-bold text-gray-900 leading-none whitespace-nowrap">NVTSE</h2>
