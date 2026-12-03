@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     Rocket,
@@ -54,6 +54,7 @@ import {
 } from "recharts";
 
 import logo from "../../assets/logo.png";
+import { getPlans } from "../../services/user/billingSub.service";
 import visionLogo from "../../../../Frontend/public/vision-tech-logo.png";
 
 // Nav links now carry the section id they should scroll to, so every
@@ -391,25 +392,13 @@ const integrationOrbits = [
 ];
 
 // --- Pricing section data ---
+// Prices are not kept here: they are loaded from the server (GET /plans), the
+// same list the sign-up and billing pages charge from.
 const pricingPlans = [
     {
-        name: "Core",
-        description: "Essential IT help for individuals and small teams.",
-        monthlyPrice: 29,
-        cta: "Get Started",
-        highlight: false,
-        features: [
-            "Help request ticket system",
-            "Limited support hours (2/mo)",
-            "Self-help tools access",
-            "Email notifications",
-            "Billing portal",
-        ],
-    },
-    {
         name: "Plus",
+        plan: "pro",
         description: "Full security coverage with priority support access.",
-        monthlyPrice: 59,
         cta: "Get Started",
         highlight: true,
         badge: "Most Popular",
@@ -424,8 +413,8 @@ const pricingPlans = [
     },
     {
         name: "Complete",
+        plan: "enterprise",
         description: "Complete IT operations with full RMM monitoring.",
-        monthlyPrice: 99,
         cta: "Contact Sales",
         highlight: false,
         features: [
@@ -463,7 +452,13 @@ const legalLinks = [
 const NvtEssentialsPlatformLandingPage: React.FC = () => {
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [activeModule, setActiveModule] = useState(platformModules[0].label);
-    const [billingPeriod, setBillingPeriod] = useState<"monthly" | "yearly">("monthly");
+    const [planPrices, setPlanPrices] = useState<Record<string, number>>({});
+
+    useEffect(() => {
+        getPlans()
+            .then((list) => setPlanPrices(Object.fromEntries(list.map((plan) => [plan.name, plan.price]))))
+            .catch(() => undefined);
+    }, []);
 
     const currentModule =
         platformModules.find((m) => m.label === activeModule) ?? platformModules[0];
@@ -1342,40 +1337,11 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                     </p>
                 </div>
 
-                {/* Billing toggle */}
-                <div className="mt-8 flex justify-center">
-                    <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-full p-1">
-                        <button
-                            onClick={() => setBillingPeriod("monthly")}
-                            className={`text-sm font-medium px-4 py-2 rounded-full transition-colors ${billingPeriod === "monthly"
-                                ? "bg-slate-900 text-white"
-                                : "text-slate-500 hover:text-slate-700"
-                                }`}
-                        >
-                            Monthly
-                        </button>
-                        <button
-                            onClick={() => setBillingPeriod("yearly")}
-                            className={`flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-full transition-colors ${billingPeriod === "yearly"
-                                ? "bg-slate-900 text-white"
-                                : "text-slate-500 hover:text-slate-700"
-                                }`}
-                        >
-                            Yearly
-                            <span className="text-[10px] bg-emerald-50 text-emerald-600 font-semibold px-2 py-0.5 rounded-full">
-                                Save 20%
-                            </span>
-                        </button>
-                    </div>
-                </div>
-
                 {/* Plan cards */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6 sm:mt-12 items-stretch">
-                    {pricingPlans.map(({ name, description, monthlyPrice, cta, highlight, badge, features }) => {
-                        const displayPrice =
-                            billingPeriod === "yearly"
-                                ? Math.round(monthlyPrice * 0.8)
-                                : monthlyPrice;
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 sm:mt-12 items-stretch max-w-4xl mx-auto">
+                    {pricingPlans.map(({ name, plan, description, cta, highlight, badge, features }) => {
+                        const price = planPrices[plan];
+                        const displayPrice = price === undefined ? "—" : `$${price.toFixed(2)}`;
 
                         return (
                             <div
@@ -1400,7 +1366,7 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
 
                                 <div className="mt-6 flex items-end gap-1">
                                     <span className={`text-4xl font-bold tracking-tight ${highlight ? "text-white" : "text-slate-900"}`}>
-                                        ${displayPrice}
+                                        {displayPrice}
                                     </span>
                                     <span className={`text-sm mb-1 ${highlight ? "text-emerald-100" : "text-slate-400"}`}>
                                         /mo
@@ -1422,7 +1388,7 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                                 </div>
 
                                 <Link
-                                    to={name === "Complete" ? "/new-user?plan=enterprise" : "/new-user"}
+                                    to={`/new-user?plan=${plan}`}
                                     className={`w-full mt-8 flex items-center justify-center text-sm font-semibold px-4 py-2.5 rounded-lg border transition-colors ${highlight
                                         ? "bg-white text-green-600 border-white hover:bg-green-50"
                                         : "text-green-600 border-green-600 hover:bg-green-50"
