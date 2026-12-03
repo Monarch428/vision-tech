@@ -1,0 +1,35 @@
+import API from "./rmm.service";
+
+export type OnboardingStep = "agent" | "antivirus" | "backup";
+export type InstallMethod = "self" | "technician";
+
+// required:false = an account outside the sign-up flow (older or staff-created);
+// it still reports paid and steps so the dashboard can offer the flow.
+export interface OnboardingState {
+  required: boolean;
+  paid?: boolean;
+  plan?: string;
+  selectedPlan?: string | null;
+  method?: InstallMethod | null;
+  steps?: Record<OnboardingStep, boolean>;
+  technician?: { ticketNumber: string; status: string; preferredAt: string; phone: string } | null;
+  completed?: boolean;
+}
+
+type Reply = { success: boolean; onboarding: OnboardingState };
+
+export const getOnboarding = async (): Promise<OnboardingState> =>
+  (await API.get<Reply>("/onboarding")).data.onboarding;
+
+// Brings an account that signed up before this flow existed into it.
+export const startOnboarding = async (): Promise<OnboardingState> =>
+  (await API.post<Reply>("/onboarding/start")).data.onboarding;
+
+export const setInstallMethod = async (method: InstallMethod): Promise<OnboardingState> =>
+  (await API.put<Reply>("/onboarding/method", { method })).data.onboarding;
+
+export const setOnboardingStep = async (step: OnboardingStep, done: boolean): Promise<OnboardingState> =>
+  (await API.put<Reply>(`/onboarding/steps/${step}`, { done })).data.onboarding;
+
+export const requestTechnician = async (payload: { preferredAt: string; phone: string; notes: string }): Promise<OnboardingState> =>
+  (await API.post<Reply>("/onboarding/technician", payload)).data.onboarding;

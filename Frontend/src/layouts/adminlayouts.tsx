@@ -6,13 +6,28 @@ import { RouteErrorBoundary } from '../components/ErrorBoundary';
 import { checkTokenValidity, refreshTokenIfExpiring } from '../utils/auth';
 import { getUserById } from '../services/admin/userManagement.service';
 import RmmOnboarding from '../components/RmmOnboarding';
+import { getOnboarding, type OnboardingState } from '../services/user/onboarding.service';
 
 export default function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authUser, setAuthUser] = useState<{ name?: string; email?: string } | null>(null);
 
+  // undefined = not loaded yet; null = could not be loaded (the pages still open).
+  const [onboarding, setOnboarding] = useState<OnboardingState | null | undefined>(undefined);
+
   const navigate = useNavigate();
   const location = useLocation();
+
+  // New customers can look around the portal, but the banner below keeps
+  // pointing them back to payment and any unfinished setup steps. (Installers
+  // stay locked on the server until they have paid.)
+  useEffect(() => {
+    if (!localStorage.getItem('token')) return;
+    getOnboarding().then(setOnboarding).catch(() => setOnboarding(null));
+  }, [location.pathname]);
+
+  const inSetup = onboarding?.required && !onboarding.completed && location.pathname !== '/onboarding';
+  const setupLeft = Object.values(onboarding?.steps || {}).filter((done) => !done).length;
 
   useEffect(() => {
     if (checkTokenValidity()) refreshTokenIfExpiring();
@@ -38,7 +53,7 @@ export default function AdminLayout() {
 
   return (
     <div className="flex h-screen bg-gray-50 overflow-hidden">
-      <RmmOnboarding />
+      {onboarding?.required === false && <RmmOnboarding />}
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -89,8 +104,20 @@ export default function AdminLayout() {
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           {/* A crash inside a page only replaces the page; sidebar and header stay usable. */}
+          {inSetup && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+              <p className="text-sm text-green-950">
+                {onboarding.paid
+                  ? <><strong>Finish setting up NVT Essentials.</strong> {setupLeft} of 3 steps left — or book a technician to do it for you.</>
+                  : <><strong>Your subscription isn't active yet.</strong> Complete your payment to start protecting your computer.</>}
+              </p>
+              <button onClick={() => navigate('/onboarding')} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 transition-colors">
+                {onboarding.paid ? 'Continue setup' : 'Complete payment'}
+              </button>
+            </div>
+          )}
           <RouteErrorBoundary>
-            <Outlet />
+            {onboarding !== undefined && <Outlet />}
           </RouteErrorBoundary>
         </main>
       </div>

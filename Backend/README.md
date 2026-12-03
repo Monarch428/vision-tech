@@ -114,6 +114,28 @@ without renewal becomes `expired` with a 7-day `graceUntil`; the customer is ema
 their plan until then, after which the account moves to Free and device limits are re-checked.
 Renewing the same plan early extends it from its current end date.
 
+## Sign-up and onboarding
+
+New customers pay before anything technical happens (`src/utils/onboarding.js`, frontend `/onboarding`):
+
+1. **Register** (`POST /api/auth/register`, `source: "usercreated"`): name, email, password and a paid
+   `planName`. No device details. The emailed code signs them in.
+2. **Payment**: Stripe or PayPal as below. The first verified payment sets `onboarding.paidAt` and sends
+   a welcome email (in addition to the receipt). Until then `POST /api/devices/generate-installer` and
+   `GET /api/self-help/bitdefender/download-link` answer `402 PAYMENT_REQUIRED`. The customer can still
+   look around the portal, where a banner points back to `/onboarding` (a page inside the portal layout).
+3. **Installation method** (`PUT /api/onboarding/method`): `self` or `technician`.
+   `POST /api/onboarding/technician { preferredAt, phone, notes }` books a technician at any point; it
+   creates (or re-times) a support ticket, so staff handle it in Support Requests, and emails staff and
+   the customer. The technician confirms the time with the customer; there is no calendar integration.
+4. **Setup steps** (agent, antivirus, backup): `GET /api/onboarding` reports each as done when the
+   customer ticks it (`PUT /api/onboarding/steps/:step`) or when it is detected (an enrolled device, an
+   installed Bitdefender record, a completed or scheduled file backup). The portal shows a
+   "Continue setup" banner until all three are done.
+
+Only self-sign-ups have `onboarding.required`. Older and staff-created customer accounts join the flow
+when they choose **Subscribe** or **Set up my computer** on the dashboard (`POST /api/onboarding/start`).
+
 ## Payments
 
 Customers choose **PayPal** or **Card (Stripe)**; both charge one plan period at a time. The

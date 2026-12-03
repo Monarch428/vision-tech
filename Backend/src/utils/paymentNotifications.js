@@ -31,6 +31,20 @@ const sendReceipt = (payment) =>
     </table>
     <p>You can download the invoice from Billing &amp; Subscription in your account.</p>`);
 
+// Sent once, after a new customer's first payment (utils/onboarding.js).
+const sendWelcome = (userId, planName) =>
+  emailUser(userId, 'Welcome to NVT Essentials', (user) => `
+    <p>Hi ${user.name || ''},</p>
+    <p>Welcome to NVT Essentials. Your <strong>${planName}</strong> subscription is active.</p>
+    <p>The next step is getting your computer protected. Sign in and choose how you would like to do that:</p>
+    <ul>
+      <li><strong>Set it up yourself</strong> with our step-by-step guide, or</li>
+      <li><strong>Book an NVT technician</strong> to do it with you.</li>
+    </ul>
+    <p>You do not need to be technical, and you can ask for a technician at any point.</p>
+    ${process.env.FRONTEND_URL ? `<p><a href="${process.env.FRONTEND_URL.replace(/\/$/, '')}/onboarding">Continue your setup</a></p>` : ''}
+    <p>Thanks,<br/><strong>NVT Essentials Support Team</strong></p>`);
+
 const sendRefundNotice = (payment) =>
   emailUser(payment.user, `Refund for ${payment.invoiceNumber}`, (user) => `
     <p>Hi ${user.name || ''},</p>
@@ -39,4 +53,4 @@ const sendRefundNotice = (payment) =>
     It can take 5–10 business days to appear.</p>
     <p>Your account is now on the Free plan.</p>`);
 
-module.exports = { sendReceipt, sendRefundNotice, PROVIDER_LABELS };
+module.exports = { sendReceipt, sendWelcome, sendRefundNotice, emailUser, PROVIDER_LABELS };

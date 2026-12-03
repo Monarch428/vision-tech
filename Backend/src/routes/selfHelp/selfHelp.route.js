@@ -23,6 +23,7 @@ const {
 } = require("../../controllers/selfhelp/selfHelp.controller");
 
 const { protect, authorize, STAFF_ROLES } = require("../../middleware/auth.middleware");
+const { requirePaidOnboarding } = require("../../utils/onboarding");
 
 // Full-database backups contain every user's data, so they are staff-only.
 const staffOnly = authorize(...STAFF_ROLES);
@@ -41,6 +42,7 @@ router.get("/status/:id", protect, getToolStatus);
 router.get(
   "/bitdefender/download-link",
   protect,
+  requirePaidOnboarding,
   getBitdefenderDownloadLink
 );
 

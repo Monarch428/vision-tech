@@ -71,6 +71,26 @@ const userSchema = new mongoose.Schema(
       siteName: { type: String, default: null },
       linkedAt: { type: Date, default: null },
     },
+    // Sign-up → payment → installation progress (utils/onboarding.js). Only
+    // self-sign-ups have required:true; older and staff-created accounts skip it.
+    onboarding: {
+      required: { type: Boolean, default: false },
+      selectedPlan: { type: String, default: null },
+      paidAt: { type: Date, default: null },
+      method: { type: String, enum: ['self', 'technician', null], default: null },
+      // When the customer ticked a step themselves; steps are also detected automatically.
+      steps: {
+        agent: { type: Date, default: null },
+        antivirus: { type: Date, default: null },
+        backup: { type: Date, default: null },
+      },
+      technician: {
+        ticket: { type: mongoose.Schema.Types.ObjectId, ref: 'SupportRequest', default: null },
+        preferredAt: { type: Date, default: null },
+        phone: { type: String, default: null },
+      },
+      completedAt: { type: Date, default: null },
+    },
   },
   {
     timestamps: true,

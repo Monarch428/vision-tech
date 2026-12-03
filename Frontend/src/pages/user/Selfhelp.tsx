@@ -22,6 +22,8 @@ import { clearCache } from "../../hooks/useCacheStorage";
 import { useEffect } from "react";
 import { getErrorMessage } from "../../utils/errors";
 import FileBackupCard from "../../components/FileBackupCard";
+import { getDevices } from "../../services/user/rmm.service";
+import { startOnboarding } from "../../services/user/onboarding.service";
 
 type ToolStatus = "idle" | "running" | "completed" | "failed";
 
@@ -318,9 +320,11 @@ interface ToolCardProps {
   tool: Tool;
   onNetworkRestartComplete?: () => void;
   triggerRun?: number;
+  // False when the customer has no computer set up: the tool can't be run.
+  hasDevice: boolean;
 }
 
-function ToolCard({ tool, onNetworkRestartComplete, triggerRun }: ToolCardProps) {
+function ToolCard({ tool, onNetworkRestartComplete, triggerRun, hasDevice }: ToolCardProps) {
   const [status, setStatus] = useState<ToolStatus>("idle");
   const [progress, setProgress] = useState(0);
   const [toolRecordId, setToolRecordId] = useState<string | null>(null);
@@ -700,8 +704,12 @@ if (usesApi) {
   </div>
 )}
 
-      {/* Action buttons — Run Tool is ALWAYS enabled (only `loading` disables it) */}
-      {(status === "idle" || status === "failed") && (
+      {!hasDevice && (
+        <p className="text-xs text-gray-600">Set up your computer first to use this tool.</p>
+      )}
+
+      {/* Action buttons */}
+      {hasDevice && (status === "idle" || status === "failed") && (
         <button
           onClick={
             tool.id === "network-restart"
@@ -798,6 +806,15 @@ function isStaffUser(): boolean {
 export default function SelfHelp() {
   const visibleTools = TOOLS.filter((tool) => tool.id !== "start-backup" || isStaffUser());
   const [browserCleanupTrigger, setBrowserCleanupTrigger] = useState(0);
+  const navigate = useNavigate();
+
+  // Customers need a computer set up before the tools can do anything.
+  const [hasDevice, setHasDevice] = useState(true);
+  useEffect(() => {
+    if (isStaffUser()) return;
+    getDevices().then(({ devices }) => setHasDevice(devices.length > 0)).catch(() => undefined);
+  }, []);
+  const openSetup = () => startOnboarding().then(() => navigate("/onboarding")).catch(() => navigate("/onboarding"));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -805,6 +822,17 @@ export default function SelfHelp() {
       <p className="text-gray-700 mt-1 text-md">
         Quick fixes and utilities to maintain your system
       </p>
+
+      {!hasDevice && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+          <p className="text-sm text-green-950">
+            <strong>No computer is set up yet.</strong> These tools work once your computer is connected.
+          </p>
+          <button onClick={openSetup} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 transition-colors">
+            Set up my computer
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
         {visibleTools.map((tool) => {
@@ -814,6 +842,7 @@ export default function SelfHelp() {
                 key={tool.id}
                 tool={tool}
                 triggerRun={browserCleanupTrigger}
+                hasDevice={hasDevice}
               />
             );
           }
@@ -825,10 +854,11 @@ export default function SelfHelp() {
                 onNetworkRestartComplete={() =>
                   setBrowserCleanupTrigger((n) => n + 1)
                 }
+                hasDevice={hasDevice}
               />
             );
           }
-          return <ToolCard key={tool.id} tool={tool} />;
+          return <ToolCard key={tool.id} tool={tool} hasDevice={hasDevice} />;
         })}
         {/* Customers back up their own computers; staff use the database backup. */}
         {!isStaffUser() && <FileBackupCard />}

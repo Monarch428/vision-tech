@@ -8,6 +8,7 @@ const { getStripe, toCents } = require('../../utils/stripe');
 const systemLogger = require('../../utils/systemLogger');
 const notifyStaff = require('../../utils/notifyStaff');
 const { recordExternalRefund } = require('../../utils/refunds');
+const { markOnboardingPaid } = require('../../utils/onboarding');
 
 // Stripe Checkout (one payment per plan period, like PayPal). The price comes
 // from the Plan collection; a plan is activated only for a Checkout Session that
@@ -71,6 +72,7 @@ const fulfilCheckoutSession = async (session, { expectedUserId } = {}) => {
       module: 'payments',
     });
     sendReceipt(payment); // best effort, not awaited
+    await markOnboardingPaid(userId, plan);
     return { alreadyProcessed: false, subscription: await currentSubscription(userId), payment };
   } catch (error) {
     await release(key); // let a retry (webhook or confirm) try again
@@ -89,6 +91,9 @@ const createCheckoutSession = async (req, res) => {
     const appUrl = (process.env.FRONTEND_URL || req.get('origin') || '').replace(/\/$/, '');
     if (!appUrl) return res.status(500).json({ message: 'FRONTEND_URL is not configured' });
 
+    // New customers pay from the onboarding page and return to it.
+    const returnPath = req.body.returnTo === 'onboarding' ? '/onboarding' : '/user/billingsubscriptions';
+
     const user = await UserManagement.findById(req.user.id).select('email').lean();
     const session = await getStripe().checkout.sessions.create({
       mode: 'payment',
@@ -103,8 +108,8 @@ const createCheckoutSession = async (req, res) => {
           product_data: { name: `Vision Tech ${plan.name} plan`, description: `One ${plan.billingCycle} period` },
         },
       }],
-      success_url: `${appUrl}/user/billingsubscriptions?stripe_session={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${appUrl}/user/billingsubscriptions?stripe_cancelled=1`,
+      success_url: `${appUrl}${returnPath}?stripe_session={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${appUrl}${returnPath}?stripe_cancelled=1`,
     });
 
     await systemLogger({

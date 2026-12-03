@@ -6,6 +6,8 @@ import {
   type Invoice,
   type Subscription,
 } from "../../services/user/dashboard.service";
+import { getOnboarding, startOnboarding, type OnboardingState } from "../../services/user/onboarding.service";
+import { BOOK_A_CALL_URL } from "../../utils/links";
 
 const PLANS = [
   {
@@ -290,6 +292,22 @@ export default function Dashboard() {
     fetchInvoices();
   }, [fetchSub, fetchInvoices]);
 
+  // Customers who haven't paid, or haven't set up a computer yet, get a way
+  // back into sign-up / setup at the front of Quick Actions.
+  const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
+  useEffect(() => {
+    const role = (() => { try { return JSON.parse(localStorage.getItem("user") || "null")?.role; } catch { return null; } })();
+    if (role === "user") getOnboarding().then(setOnboarding).catch(() => undefined);
+  }, []);
+  const openOnboarding = () => startOnboarding().then(() => navigate("/onboarding")).catch(() => navigate("/onboarding"));
+  const setupAction = !onboarding
+    ? []
+    : !onboarding.paid
+      ? [{ title: "Sign Up", desc: "Choose a plan to activate NVT Essentials" }]
+      : !onboarding.steps?.agent
+        ? [{ title: "Onboarding", desc: "Set up your computer, or book a technician" }]
+        : [];
+
   const currentPlan = PLANS.find((p) => p.name === sub?.planName) || PLANS[0];
 
   // ── Derive real support usage from API response ─────────────────────────────
@@ -440,6 +458,17 @@ export default function Dashboard() {
           </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {[
+              ...setupAction.map((a) => ({
+                ...a,
+                action: openOnboarding,
+                bg: "bg-green-100 text-green-700",
+                icon: (
+                  <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                    <rect x="2" y="3" width="20" height="14" rx="2" />
+                    <path d="M8 21h8M12 17v4M9 10l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                ),
+              })),
               {
                 title: "Manage Subscription",
                 desc: "View and modify your plan",
@@ -459,8 +488,8 @@ export default function Dashboard() {
                 ),
               },
               {
-                title: "Book Support",
-                desc: "Schedule one-on-one support",
+                title: "Request Support",
+                desc: "Tell us what you need help with",
                 action: () => navigate("/user/support"),
                 bg: "bg-blue-50 text-blue-500",
                 icon: (
@@ -474,6 +503,18 @@ export default function Dashboard() {
                   >
                     <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
                     <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+                  </svg>
+                ),
+              },
+              {
+                title: "Book a Call",
+                desc: "Talk to an IT Specialist",
+                action: () => window.open(BOOK_A_CALL_URL, "_blank", "noopener"),
+                bg: "bg-amber-50 text-amber-600",
+                icon: (
+                  <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <path d="M16 2v4M8 2v4M3 10h18" strokeLinecap="round" />
                   </svg>
                 ),
               },

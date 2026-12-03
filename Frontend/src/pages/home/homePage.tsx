@@ -23,7 +23,6 @@ import {
     ShieldCheck,
     UserCheck,
     MessageSquare,
-    User,
     Lock,
     Bell,
     Cpu,
@@ -41,7 +40,6 @@ import {
     Phone,
     Mail,
     LogIn,
-    UserPlus,
 } from "lucide-react";
 import {
     AreaChart,
@@ -95,7 +93,7 @@ const statCards = [
 ];
 
 const quickActions = [
-    { label: "Book Support", sub: "Schedule one-on-one support", icon: Headphones },
+    { label: "Request Support", sub: "Tell us what you need help with", icon: Headphones },
     { label: "Run Antivirus Scan", sub: "Start a full system scan", icon: Shield },
     { label: "View Devices", sub: "Monitoring overview", icon: Activity },
 ];
@@ -114,7 +112,7 @@ const faqItems = [
     {
         question: "What is RMM and which plans include it?",
         answer:
-            "RMM (Remote Monitoring & Management) keeps a live eye on device health, alerts you to issues in real time, and gives you historical performance reports. It's included starting with the Managed Pro plan, covering up to 25 devices.",
+            "RMM (Remote Monitoring & Management) keeps a live eye on device health, and alerts you to issues in real time. It's included starting with the Managed Pro plan, covering up to 25 devices.",
     },
     {
         question: "How secure is my data on the NVT Essentials platform?",
@@ -174,7 +172,7 @@ const coreFeatures = [
     {
         label: "Remote Monitoring (RMM)",
         description:
-            "Monitor device health, receive real-time alerts, and view historical performance summaries.",
+            "Monitor device health and get an alert the moment something needs attention.",
         icon: Monitor,
         tone: "text-sky-500 bg-sky-50",
     },
@@ -186,9 +184,9 @@ const coreFeatures = [
         tone: "text-amber-500 bg-amber-50",
     },
     {
-        label: "Support Hour Booking",
+        label: "Book a Call",
         description:
-            "Book one-on-one support hours directly from your dashboard with calendar integration.",
+            "Book a call with an IT Specialist directly from your Dashboard.",
         icon: Clock,
         tone: "text-rose-500 bg-rose-50",
     },
@@ -246,11 +244,10 @@ const platformModules = [
         icon: Activity,
         title: "Every Device, Watched Live",
         description:
-            "Remote monitoring keeps an eye on device health around the clock, surfacing performance issues before they become outages, with historical summaries to spot patterns over time.",
+            "Remote monitoring keeps an eye on device health around the clock, surfacing performance issues before they become outages.",
         bullets: [
             "Live device health monitoring",
             "Real-time performance alerts",
-            "Historical uptime & usage reports",
             "Fleet-wide status at a glance",
         ],
     },
@@ -260,7 +257,7 @@ const howItWorksSteps = [
     {
         label: "Subscribe & Onboard",
         description:
-            "Choose a plan, complete checkout via Stripe or Razorpay, and your account is instantly provisioned with role-based access control.",
+            "Choose a plan, create your account and pay securely by card or PayPal. Then set up your computer yourself or have a technician do it for you.",
         icon: ShieldCheck,
     },
     {
@@ -274,12 +271,6 @@ const howItWorksSteps = [
         description:
             "Raise support tickets, schedule antivirus setup, book one-on-one hours, or enroll devices in RMM monitoring — all from the dashboard.",
         icon: MessageSquare,
-    },
-    {
-        label: "Admins Handle the Rest",
-        description:
-            "Your IT team manages tickets, uploads diagnostic logs, monitors RMM devices, and tracks billing — through a powerful internal admin dashboard.",
-        icon: User,
     },
 ];
 
@@ -405,7 +396,7 @@ const pricingPlans = [
         name: "Core",
         description: "Essential IT help for individuals and small teams.",
         monthlyPrice: 29,
-        cta: "Start Free Trial",
+        cta: "Get Started",
         highlight: false,
         features: [
             "Help request ticket system",
@@ -498,20 +489,19 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
             {/* Header */}
             <header className="border-b border-slate-100 relative">
                 <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-                    <Link to="/new-user" className="flex items-center gap-3">
-                        <img
-                            src={logo}
-                            alt="NVT Essentials platform logo"
-                            className="h-10 w-auto object-contain"
-                        />
-
-                        <div className="leading-tight">
-                            <div className="font-bold text-base">
-                                NVTSE
-                                <span className="block text-[12px] font-normal text-slate-400 -mt-1">
-                                    Dashboard
-                                </span>
-                            </div>
+                    <Link to="/home" className="flex items-center gap-3">
+                        {/* The logo file has wide empty margins; the box crops them so the wordmark reads large. */}
+                        <div className="flex flex-col items-center leading-none">
+                            <span className="block h-[52px] w-[176px] overflow-hidden">
+                                <img
+                                    src={logo}
+                                    alt="newVISIONtech"
+                                    className="h-[116px] w-[176px] max-w-none -mt-[22px]"
+                                />
+                            </span>
+                            <span className="text-[13px] font-semibold uppercase tracking-[0.32em] text-emerald-700">
+                                Essentials
+                            </span>
                         </div>
                     </Link>
 
@@ -537,13 +527,6 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                             Sign In
                         </Link>
 
-                        {/* Sign Up - white background, green text */}
-                        <Link
-                            to="/new-user"
-                            className="hidden sm:flex items-center gap-2 bg-white text-green-600 text-sm font-medium px-4 py-2.5 rounded-lg border border-green-600 hover:bg-emerald-50 hover:text-emerald-700 transition-colors"
-                        >
-                            Sign Up
-                        </Link>
                         <Link
                             to="/new-user"
                             className="hidden sm:flex items-center gap-2 bg-slate-900 text-white text-sm font-medium px-4 py-2.5 rounded-lg hover:bg-slate-800 hover:text-emerald-400 transition-colors"
@@ -593,14 +576,6 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                             <Link
                                 to="/new-user"
                                 onClick={() => setMobileNavOpen(false)}
-                                className="flex items-center justify-center gap-2 bg-white text-green-600 text-sm font-medium px-4 py-2.5 rounded-lg border border-green-600 hover:bg-emerald-50 hover:text-emerald-700 transition-colors"
-                            >
-                                <UserPlus className="w-4 h-4" />
-                                Sign Up
-                            </Link>
-                            <Link
-                                to="/new-user"
-                                onClick={() => setMobileNavOpen(false)}
                                 className="flex items-center justify-center gap-2 bg-slate-900 text-white text-sm font-medium px-4 py-2.5 rounded-lg hover:bg-slate-800 hover:text-emerald-400 transition-colors"
                             >
                                 <Rocket className="w-4 h-4" />
@@ -631,7 +606,7 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                         className="flex items-center gap-2 bg-slate-900 text-white text-xs sm:text-sm font-medium px-3 py-2 sm:px-5 py-3 rounded-lg hover:bg-slate-800 hover:text-emerald-400 transition-colors"
                     >
                         <Rocket className="w-4 h-4" />
-                        Start free trial
+                        Get Started
                     </Link>
                     <a
                         href="#features"
@@ -1004,7 +979,7 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mt-6 sm:mt-12">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6 sm:mt-12 text-left">
                     {howItWorksSteps.map(({ label, description, icon: Icon }) => (
                         <div
                             key={label}
@@ -1367,17 +1342,6 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                     </p>
                 </div>
 
-                <div className="mt-8 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-                    <div>
-                        <p className="text-sm font-bold text-emerald-950">Try the NVT Essentials platform free before choosing a paid plan</p>
-                        <p className="mt-1 text-sm text-emerald-900">Explore the dashboard, add one device profile, submit basic support requests, use self-help tools, and view your billing workspace. No card required.</p>
-                    </div>
-                    <Link to="/new-user" className="shrink-0 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors">
-                        Start free
-                        <ArrowRight className="w-4 h-4" />
-                    </Link>
-                </div>
-
                 {/* Billing toggle */}
                 <div className="mt-8 flex justify-center">
                     <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-full p-1">
@@ -1458,7 +1422,7 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                                 </div>
 
                                 <Link
-                                    to="/new-user"
+                                    to={name === "Complete" ? "/new-user?plan=enterprise" : "/new-user"}
                                     className={`w-full mt-8 flex items-center justify-center text-sm font-semibold px-4 py-2.5 rounded-lg border transition-colors ${highlight
                                         ? "bg-white text-green-600 border-white hover:bg-green-50"
                                         : "text-green-600 border-green-600 hover:bg-green-50"
@@ -1558,7 +1522,7 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                             to="/new-user"
                             className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white text-slate-900 text-sm font-semibold px-6 py-3 rounded-full hover:bg-emerald-50 transition-colors"
                         >
-                            Start free trial
+                            Get Started
                             <ArrowRight className="w-4 h-4" />
                         </Link>
                         <a href="#modules" className="w-full sm:w-auto flex items-center justify-center gap-2 text-white text-sm font-semibold px-6 py-3 rounded-full border border-white/70 hover:bg-white/10 transition-colors">

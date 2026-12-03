@@ -30,6 +30,7 @@ import PrivacyPolicy from "./pages/home/privacyPolicy";
 import TermsConditions from "./pages/home/termsConditions";
 import CompanyWorkspace from "./pages/user/CompanyWorkspace";
 import CompanyPilot from "./pages/admin/CompanyPilot";
+import Onboarding from "./pages/user/Onboarding";
 import NotFound from "./pages/NotFound";
 import { RouteErrorBoundary } from "./components/ErrorBoundary";
 
@@ -59,6 +60,7 @@ function App() {
         {/* Protected — all get sidebar + topbar from AdminLayout */}
         <Route element={<AdminLayout />}>
           <Route path="/user/dashboard" element={<Dashboard />} />
+          <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/admin/users" element={<UserManagement />} />
           <Route path="/user/Profile" element={<Profile />} />
           <Route path="/admin/subscriptions" element={<Subscriptions />} />

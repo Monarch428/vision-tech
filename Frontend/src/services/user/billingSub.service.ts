@@ -162,19 +162,20 @@ export const capturePaypalOrder = async (orderId: string) => {
   return response.data;
 };
 // Stripe Checkout: the server prices the plan and returns Stripe's hosted page URL.
-export const createStripeCheckout = async (planName: string): Promise<{ url: string }> => {
-  const response = await API.post("/payments/stripe/checkout", { planName });
+// returnTo "onboarding" brings a new customer back to the setup page instead of Billing.
+export const createStripeCheckout = async (planName: string, returnTo?: "onboarding"): Promise<{ url: string }> => {
+  const response = await API.post("/payments/stripe/checkout", { planName, returnTo });
   return response.data;
 };
 
 // After Stripe redirects back, the server checks the session with Stripe and activates the plan.
 export const confirmStripePayment = async (sessionId: string) => {
   const response = await API.post("/payments/stripe/confirm", { sessionId });
-  return response.data as { success: boolean; alreadyProcessed: boolean; subscription: unknown };
+  return response.data as { success: boolean; alreadyProcessed: boolean; subscription: unknown; payment?: { invoiceNumber?: string; amount: number } };
 };
 
 // Public price list from the server (the only source of truth for prices).
-export const getPlans = async (): Promise<{ name: string; price: number; billingCycle: string }[]> => {
+export const getPlans = async (): Promise<{ name: string; price: number; billingCycle: string; features?: string[] }[]> => {
   const response = await API.get("/plans");
   return response.data.plans;
 };

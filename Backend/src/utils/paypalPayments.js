@@ -5,6 +5,7 @@ const { activatePlan } = require('./planActivation');
 const { claim, release } = require('./paymentClaims');
 const { sendReceipt } = require('./paymentNotifications');
 const systemLogger = require('./systemLogger');
+const { markOnboardingPaid } = require('./onboarding');
 
 // PayPal capture outcomes, shared by the capture request and the webhook.
 // A capture can be COMPLETED (activate), PENDING (record, activate later when
@@ -47,6 +48,7 @@ const fulfilPaypalCapture = async (capture, { expectedUserId } = {}) => {
       details: `PayPal capture ${capture.id}${pending ? ' (was pending)' : ''} — ${plan.name} activated, invoice ${payment.invoiceNumber}`,
     });
     sendReceipt(payment);
+    await markOnboardingPaid(userId, plan);
     return { alreadyProcessed: false, userId, subscription, payment };
   } catch (error) {
     await release(key);

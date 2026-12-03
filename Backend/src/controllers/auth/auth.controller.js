@@ -106,8 +106,15 @@ const register = async (req, res) => {
     const { name, email, password, source, deviceName, serialNumber } = req.body;
     const isUserCreatedFlow = source === 'usercreated';
 
-    if (!name || !email || !password || (isUserCreatedFlow && (!deviceName || deviceName.length === 0) || !serialNumber || serialNumber.length === 0)) {
-      return res.status(400).json({ message: 'Name, email, password, device name, and serial number are required' });
+    // Device details are no longer asked for at sign-up: nothing technical
+    // happens until the customer has paid (see utils/onboarding.js).
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Name, email and password are required' });
+    }
+
+    const selectedPlan = String(req.body.planName || '').toLowerCase();
+    if (isUserCreatedFlow && !(await Plan.exists({ name: selectedPlan, price: { $gt: 0 } }))) {
+      return res.status(400).json({ message: 'Please choose a plan to sign up for.' });
     }
 
     if (name.trim().length < 2) {
@@ -155,6 +162,7 @@ const register = async (req, res) => {
       plan: 'free',
       deviceNames,
       serialNumbers,
+      ...(isUserCreatedFlow ? { onboarding: { required: true, selectedPlan } } : {}),
     });
 
     // Track this so we can roll it back manually if anything below fails —
@@ -241,24 +249,36 @@ const register = async (req, res) => {
       authUser.otpAttempts = 0;
       await authUser.save();
 
-      await sendEmail({
-        to: authUser.email,
-        subject: 'Verify your NVT Essentials account',
-        html: `
-          <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px">
-            <h2 style="color:#1a1a1a">Verify your account</h2>
-            <p style="color:#555">Use this code to activate your account. It expires in <strong>10 minutes</strong>.</p>
-            <div style="font-size:32px;font-weight:700;letter-spacing:8px;color:#22c55e;margin:24px 0">
-              ${otp}
+      let emailed = true;
+      try {
+        await sendEmail({
+          to: authUser.email,
+          subject: 'Verify your NVT Essentials account',
+          html: `
+            <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px">
+              <h2 style="color:#1a1a1a">Verify your account</h2>
+              <p style="color:#555">Use this code to activate your account. It expires in <strong>10 minutes</strong>.</p>
+              <div style="font-size:32px;font-weight:700;letter-spacing:8px;color:#22c55e;margin:24px 0">
+                ${otp}
+              </div>
+              <p style="color:#aaa;font-size:12px;">If you didn't create this account, you can ignore this email.</p>
             </div>
-            <p style="color:#aaa;font-size:12px;">If you didn't create this account, you can ignore this email.</p>
-          </div>
-        `,
-      });
+          `,
+        });
+      } catch (emailError) {
+        // Live: the customer can't continue without the code, so say what went wrong.
+        if (process.env.NODE_ENV === 'production') {
+          throw Object.assign(new Error('We could not send your verification email. Please try again in a few minutes.'), { status: 503, cause: emailError });
+        }
+        // Development without SMTP set up: print the code so sign-up can still be tested.
+        logger.warn(`Verification email not sent (${emailError.message}). Code for ${authUser.email}: ${otp}`);
+        emailed = false;
+      }
 
       await systemLogger({
-        type: 'success', action: 'USER_REGISTER_OTP_SENT', user: user._id,
-        userEmail: user.email, details: 'OTP sent to verify newly created account',
+        type: emailed ? 'success' : 'warning', action: emailed ? 'USER_REGISTER_OTP_SENT' : 'USER_REGISTER_OTP_NOT_SENT', user: user._id,
+        userEmail: user.email,
+        details: emailed ? 'OTP sent to verify newly created account' : 'Verification email not sent: SMTP is not configured (System Config > Email). The code is in the server log.',
         module: 'auth', ipAddress: req.ip,
       });
 
@@ -291,7 +311,7 @@ const register = async (req, res) => {
       }
     }
 
-    res.status(500).json({ message: 'Register failed', error: error.message });
+    res.status(error.status || 500).json({ message: error.status ? error.message : 'Register failed', error: error.message });
   }
 };
 

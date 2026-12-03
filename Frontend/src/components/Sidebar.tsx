@@ -151,7 +151,8 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
         `}
       >
         {/* ── Logo + Toggle ── */}
-        <div className="flex items-center border-b border-gray-200 px-3 py-4 flex-shrink-0">
+        {/* Collapsed, the sidebar is too narrow for badge and toggle side by side, so they stack. */}
+        <div className={`flex items-center border-b border-gray-200 px-3 py-4 flex-shrink-0 ${isCollapsed ? 'flex-col gap-2' : ''}`}>
 
           {/* NVT badge — always visible */}
           <div className="bg-green-50 rounded-lg px-2 py-1.5 flex-shrink-0">
@@ -171,12 +172,12 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
             <button
               onClick={() => setCollapsed((c) => !c)}
               title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="
+              className={`
                 flex-shrink-0 flex items-center justify-center
                 w-6 h-6 rounded-full border border-gray-400 bg-white
                 text-gray-500 hover:text-green-600 hover:border-green-300
-                shadow-sm transition-colors ml-auto
-              "
+                shadow-sm transition-colors ${isCollapsed ? '' : 'ml-auto'}
+              `}
             >
               {isCollapsed ? <ChevronRight /> : <ChevronLeft />}
             </button>

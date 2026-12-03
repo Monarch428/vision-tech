@@ -185,6 +185,7 @@ if (process.env.NODE_ENV !== 'production'
 app.use('/api/devices', tacticalRmmRoutes);
 app.use('/api/file-backups', fileBackupRoutes);
 app.use('/api/device-identity', deviceIdentityRoutes);
+app.use('/api/onboarding', require('./routes/onboarding/onboarding.route'));
 
 app.use(notFound);
 app.use(errorHandler);

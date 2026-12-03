@@ -1,17 +1,20 @@
 import { useState, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import logo from "../../assets/logo.png";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import Cookies from "js-cookie";
+import BrandLogo from "../../components/BrandLogo";
 import { registerUser, verifyOtp, resendOtp } from "../../services/auth/auth.service";
-import DeviceIdentityAssistant from "../../components/DeviceIdentityAssistant";
+import { getPlans } from "../../services/user/billingSub.service";
 
 interface FormState {
     name: string;
     email: string;
     password: string;
     confirmPassword: string;
-    deviceName: string;
-    serialNumber: string;
 }
+
+type PlanOption = { name: string; price: number; billingCycle: string; features?: string[] };
+// Same display names as Billing & Subscription.
+const PLAN_LABELS: Record<string, string> = { pro: "Plus", enterprise: "Complete" };
 
 type FieldErrors = Partial<Record<keyof FormState, string>>;
 type Step = "form" | "otp";
@@ -26,45 +29,6 @@ const EMPTY_FORM: FormState = {
     email: "",
     password: "",
     confirmPassword: "",
-    deviceName: "",
-    serialNumber: "",
-};
-
-const HOSTNAME_COMMANDS: Record<"windows" | "mac" | "linux", { label: string; command: string; note: string }> = {
-    windows: {
-        label: "Windows",
-        command: "hostname",
-        note: "Open Command Prompt (search 'cmd' in the Start menu), paste the command, and press Enter. It should return your device's hostname.",
-    },
-    mac: {
-        label: "macOS",
-        command: "hostname",
-        note: "Open Terminal (Cmd+Space, type 'Terminal'), paste the command, and press Enter. If you'd prefer the friendly device name instead, use 'scutil --get ComputerName'.",
-    },
-    linux: {
-        label: "Linux",
-        command: "hostname",
-        note: "Open a terminal, paste the command, and press Enter.",
-    },
-};
-
-// ── Serial number command reference ─────────────────────────────────────────
-const SERIAL_COMMANDS: Record<"windows" | "mac" | "linux", { label: string; command: string; note: string }> = {
-    windows: {
-        label: "Windows",
-        command: 'powershell -Command "(Get-CimInstance Win32_BIOS).SerialNumber"',
-        note: "Open Command Prompt or PowerShell (search 'cmd' or 'powershell' in the Start menu), paste the command, and press Enter. It should return your device's serial number.",
-    },
-    mac: {
-        label: "macOS",
-        command: "system_profiler SPHardwareDataType | awk '/Serial/ {print $4}'",
-        note: "Open Terminal (Cmd+Space, type 'Terminal'), paste the command, and press Enter. It should return your Mac's serial number.",
-    },
-    linux: {
-        label: "Linux",
-        command: "sudo dmidecode -s system-serial-number",
-        note: "Open a terminal, paste the command, and press Enter (you may be prompted for your password). If dmidecode isn't available, try 'cat /sys/class/dmi/id/product_serial' with sudo instead.",
-    },
 };
 
 function validate(form: FormState): FieldErrors {
@@ -87,12 +51,6 @@ function validate(form: FormState): FieldErrors {
     else if (form.password !== form.confirmPassword)
         errors.confirmPassword = "Passwords do not match.";
 
-    if (!form.deviceName.trim())
-        errors.deviceName = "Please enter your device's name.";
-
-    if (!form.serialNumber.trim())
-        errors.serialNumber = "Please enter your device's serial number.";
-
     return errors;
 }
 
@@ -104,15 +62,20 @@ export default function CreateAccountPage() {
     const [errorMessage, setErrorMessage] = useState("");
     const navigate = useNavigate();
 
-    // ── Hostname command reference state ────────────────────────────────────
-    const [activeOS, setActiveOS] = useState<"windows" | "mac" | "linux">("windows");
-    const [copied, setCopied] = useState(false);
-    const activeCommand = HOSTNAME_COMMANDS[activeOS];
+    // ── Plan choice: signing up is for a paid NVT Essentials plan ───────────
+    const [searchParams] = useSearchParams();
+    const [plans, setPlans] = useState<PlanOption[]>([]);
+    const [planName, setPlanName] = useState(searchParams.get("plan") || "pro");
 
-    // ── Serial number command reference state ───────────────────────────────
-    const [activeSerialOS, setActiveSerialOS] = useState<"windows" | "mac" | "linux">("windows");
-    const [serialCopied, setSerialCopied] = useState(false);
-    const activeSerialCommand = SERIAL_COMMANDS[activeSerialOS];
+    useEffect(() => {
+        getPlans()
+            .then((list) => {
+                const paid = list.filter((plan) => plan.price > 0);
+                setPlans(paid);
+                setPlanName((current) => (paid.some((plan) => plan.name === current) ? current : paid[0]?.name || current));
+            })
+            .catch(() => setErrorMessage("We couldn't load the plans. Please refresh the page."));
+    }, []);
 
     // ── OTP step state ──────────────────────────────────────────────────────
     const [otp, setOtp] = useState("");
@@ -141,31 +104,6 @@ export default function CreateAccountPage() {
         }
     };
 
-    const handleCopyCommand = async () => {
-        try {
-            await navigator.clipboard.writeText(activeCommand.command);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        } catch (err) {
-            console.error("Copy failed:", err);
-        }
-    };
-
-    const handleCopySerialCommand = async () => {
-        try {
-            await navigator.clipboard.writeText(activeSerialCommand.command);
-            setSerialCopied(true);
-            setTimeout(() => setSerialCopied(false), 2000);
-        } catch (err) {
-            console.error("Copy failed:", err);
-        }
-    };
-
-    const applyDeviceIdentity = ({ hostname, serialNumber }: { hostname: string; serialNumber: string }) => {
-        setFormData((previous) => ({ ...previous, deviceName: hostname, serialNumber }));
-        setErrors((previous) => ({ ...previous, deviceName: undefined, serialNumber: undefined }));
-    };
-
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         setErrorMessage("");
@@ -183,8 +121,7 @@ export default function CreateAccountPage() {
                 email: formData.email.trim(),
                 password: formData.password,
                 source: "usercreated",
-                deviceName: formData.deviceName.trim() ? [formData.deviceName.trim()] : [],
-                serialNumber: formData.serialNumber.trim() ? [formData.serialNumber.trim()] : []
+                planName,
             });
 
             if (res?.requiresOtp) {
@@ -221,11 +158,13 @@ export default function CreateAccountPage() {
 
         setOtpLoading(true);
         try {
-            await verifyOtp({ email: formData.email.trim(), otp });
+            const data = await verifyOtp({ email: formData.email.trim(), otp });
 
-            navigate("/login", {
-                state: { message: "Account verified successfully. Please sign in." },
-            });
+            // Signed in: straight on to payment, then setup.
+            localStorage.setItem("token", data.token);
+            localStorage.setItem("user", JSON.stringify(data.user));
+            Cookies.set("user", JSON.stringify(data.user), { expires: 7, path: "/" });
+            navigate("/onboarding", { replace: true });
         } catch (error: any) {
             const res = error?.response?.data;
             setOtpError(res?.message || "Invalid or expired code. Please try again.");
@@ -268,11 +207,7 @@ export default function CreateAccountPage() {
 
                     {/* Logo */}
                     <div className="flex justify-center mb-2 sm:mb-3">
-                        <img
-                            src={logo}
-                            alt="newVISIONtech"
-                            className="h-6 xs:h-7 sm:h-8 w-auto object-contain"
-                        />
+                        <BrandLogo width={200} />
                     </div>
 
                     {step === "form" ? (
@@ -283,12 +218,54 @@ export default function CreateAccountPage() {
                                     Create your account
                                 </h1>
                                 <p className="mt-0.5 text-[11px] xs:text-xs sm:text-sm text-gray-500">
-                                    Sign up to get started with NVTSE
+                                    Step 1 of 4 · No software to install yet
                                 </p>
                             </div>
 
                             {/* Form */}
                             <form onSubmit={handleSubmit} className="space-y-2.5">
+
+                                {/* Plan */}
+                                <fieldset>
+                                    <legend className="block mb-1 text-xs sm:text-sm font-semibold text-black">
+                                        Your NVT Essentials plan
+                                    </legend>
+                                    <div className="space-y-2">
+                                        {plans.map((plan) => (
+                                            <label
+                                                key={plan.name}
+                                                className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
+                                                    planName === plan.name ? "border-green-500 bg-green-50" : "border-gray-200 bg-white hover:border-gray-300"
+                                                }`}
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="plan"
+                                                    value={plan.name}
+                                                    checked={planName === plan.name}
+                                                    onChange={() => setPlanName(plan.name)}
+                                                    className="mt-0.5 accent-green-600"
+                                                />
+                                                <span className="flex-1 min-w-0">
+                                                    <span className="flex items-baseline justify-between gap-2">
+                                                        <span className="text-xs sm:text-sm font-semibold text-black">
+                                                            {PLAN_LABELS[plan.name] || plan.name}
+                                                        </span>
+                                                        <span className="text-xs sm:text-sm font-semibold text-black">
+                                                            ${plan.price.toFixed(2)}
+                                                            <span className="font-normal text-gray-500">/month</span>
+                                                        </span>
+                                                    </span>
+                                                    {!!plan.features?.length && (
+                                                        <span className="block mt-0.5 text-[11px] xs:text-xs text-gray-500">
+                                                            {plan.features.join(" · ")}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                </fieldset>
 
                                 {/* Full Name */}
                                 <div>
@@ -362,114 +339,6 @@ export default function CreateAccountPage() {
                                     )}
                                 </div>
 
-                                <DeviceIdentityAssistant onIdentity={applyDeviceIdentity} />
-
-                                {/* ── Device Name ─────────────────────────────────────────── */}
-                                <div className="pt-1">
-                                    <label className="block mb-1 text-xs sm:text-sm font-semibold text-black">
-                                        Device Name
-                                    </label>
-                                    <p className="text-[11px] xs:text-xs text-gray-500 mb-2">
-                                        This helps us match your device to your antivirus records.
-                                        Run the command below, then paste the result.
-                                    </p>
-
-                                    <div className="flex gap-1 bg-gray-100 rounded-lg p-1 w-fit mb-2">
-                                        {(Object.keys(HOSTNAME_COMMANDS) as Array<keyof typeof HOSTNAME_COMMANDS>).map((os) => (
-                                            <button
-                                                key={os}
-                                                type="button"
-                                                onClick={() => setActiveOS(os)}
-                                                className={`px-3 py-1 rounded-md text-[11px] xs:text-xs font-semibold transition-colors ${
-                                                    activeOS === os ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"
-                                                }`}
-                                            >
-                                                {HOSTNAME_COMMANDS[os].label}
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    <div className="bg-gray-900 text-gray-100 rounded-lg p-2.5 font-mono text-[11px] xs:text-xs flex items-center justify-between gap-2 mb-1.5">
-                                        <code className="break-all">{activeCommand.command}</code>
-                                        <button
-                                            type="button"
-                                            onClick={handleCopyCommand}
-                                            className="text-[11px] xs:text-xs font-semibold text-green-400 hover:text-green-300 shrink-0"
-                                        >
-                                            {copied ? "Copied!" : "Copy"}
-                                        </button>
-                                    </div>
-
-                                    <p className="text-[10px] xs:text-[11px] text-gray-500 mb-2">
-                                        {activeCommand.note}
-                                    </p>
-
-                                    <input
-                                        type="text"
-                                        name="deviceName"
-                                        placeholder="e.g. DESKTOP-4J8K2QP"
-                                        value={formData.deviceName}
-                                        onChange={handleChange}
-                                        className={inputCls(errors.deviceName)}
-                                    />
-                                    {errors.deviceName && (
-                                        <p className="mt-1 text-[11px] text-red-500">{errors.deviceName}</p>
-                                    )}
-                                </div>
-
-                                {/* ── Serial Number ───────────────────────────────────────── */}
-                                <div className="pt-1">
-                                    <label className="block mb-1 text-xs sm:text-sm font-semibold text-black">
-                                        Serial Number
-                                    </label>
-                                    <p className="text-[11px] xs:text-xs text-gray-500 mb-2">
-                                        This helps us uniquely identify your device. Run the
-                                        command below, then paste the result.
-                                    </p>
-
-                                    <div className="flex gap-1 bg-gray-100 rounded-lg p-1 w-fit mb-2">
-                                        {(Object.keys(SERIAL_COMMANDS) as Array<keyof typeof SERIAL_COMMANDS>).map((os) => (
-                                            <button
-                                                key={os}
-                                                type="button"
-                                                onClick={() => setActiveSerialOS(os)}
-                                                className={`px-3 py-1 rounded-md text-[11px] xs:text-xs font-semibold transition-colors ${
-                                                    activeSerialOS === os ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"
-                                                }`}
-                                            >
-                                                {SERIAL_COMMANDS[os].label}
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    <div className="bg-gray-900 text-gray-100 rounded-lg p-2.5 font-mono text-[11px] xs:text-xs flex items-center justify-between gap-2 mb-1.5">
-                                        <code className="break-all">{activeSerialCommand.command}</code>
-                                        <button
-                                            type="button"
-                                            onClick={handleCopySerialCommand}
-                                            className="text-[11px] xs:text-xs font-semibold text-green-400 hover:text-green-300 shrink-0"
-                                        >
-                                            {serialCopied ? "Copied!" : "Copy"}
-                                        </button>
-                                    </div>
-
-                                    <p className="text-[10px] xs:text-[11px] text-gray-500 mb-2">
-                                        {activeSerialCommand.note}
-                                    </p>
-
-                                    <input
-                                        type="text"
-                                        name="serialNumber"
-                                        placeholder="e.g. 5CD1234ABC"
-                                        value={formData.serialNumber}
-                                        onChange={handleChange}
-                                        className={inputCls(errors.serialNumber)}
-                                    />
-                                    {errors.serialNumber && (
-                                        <p className="mt-1 text-[11px] text-red-500">{errors.serialNumber}</p>
-                                    )}
-                                </div>
-
                                 {/* Error */}
                                 {errorMessage && (
                                     <p className="text-[11px] xs:text-xs font-medium text-red-500 bg-red-50 px-3 py-1.5 rounded-lg">
@@ -480,7 +349,7 @@ export default function CreateAccountPage() {
                                 {/* Submit */}
                                 <button
                                     type="submit"
-                                    disabled={loading}
+                                    disabled={loading || !plans.length}
                                     className="
                     w-full rounded-xl bg-green-500 font-semibold text-white
                     h-7 text-sm xs:h-10 sm:h-10
@@ -489,8 +358,11 @@ export default function CreateAccountPage() {
                     disabled:cursor-not-allowed disabled:opacity-70
                   "
                                 >
-                                    {loading ? "Creating Account..." : "Create Account"}
+                                    {loading ? "Creating Account..." : "Create account & continue to payment"}
                                 </button>
+                                <p className="text-center text-[11px] xs:text-xs text-gray-500">
+                                    Next: secure payment, then choose to set up yourself or with an NVT technician.
+                                </p>
                             </form>
 
                             {/* Back to sign in */}
