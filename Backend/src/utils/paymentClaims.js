@@ -9,18 +9,33 @@ const ensureIndex = () => {
   return indexReady;
 };
 
-const claim = async (key, user = null) => {
+// `recoverAfterMs` is for work that is safe to run again (plan activation):
+// if the server died half-way, the claim is still "pending", and once it is
+// that old the next attempt (webhook retry, customer returning) takes it over
+// and finishes the job. Call complete() when the work is done. Without the
+// option a claim is final, which is what refunds need.
+const claim = async (key, user = null, { recoverAfterMs } = {}) => {
   await ensureIndex();
   try {
-    await PaymentClaim.create({ key, user });
+    await PaymentClaim.create({ key, user, ...(recoverAfterMs ? { state: 'pending' } : {}) });
     return true;
   } catch (error) {
-    if (error.code === 11000) return false;
-    throw error;
+    if (error.code !== 11000) throw error;
+    if (!recoverAfterMs) return false;
+    const abandoned = await PaymentClaim.findOneAndUpdate(
+      { key, state: 'pending', updatedAt: { $lt: new Date(Date.now() - recoverAfterMs) } },
+      { $set: { state: 'pending' } } // refreshes updatedAt, so only one retry takes it over
+    );
+    return Boolean(abandoned);
   }
 };
+
+const complete = (key) => PaymentClaim.updateOne({ key }, { $set: { state: 'done' } });
 
 // Undo a claim when the side effect failed, so a retry can try again.
 const release = (key) => PaymentClaim.deleteOne({ key });
 
-module.exports = { claim, release };
+// How long a fulfilment may sit unfinished before a retry may resume it.
+const FULFILMENT_RECOVERY_MS = 5 * 60 * 1000;
+
+module.exports = { claim, complete, release, FULFILMENT_RECOVERY_MS };

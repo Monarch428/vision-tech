@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
+const { runExclusive } = require('../utils/jobLock');
 
 const backupDir = path.join(__dirname, '../../../vision-tech-backup');
 
@@ -133,7 +134,7 @@ async function runBackup() {
 // Scheduled when this module loads; DISABLE_CRON=true (automated tests) skips it.
 if (process.env.DISABLE_CRON !== 'true'
   && (process.env.NODE_ENV !== 'staging' || process.env.ENABLE_CRON === 'true')) {
-cron.schedule('55 10 * * *', async () => {
+cron.schedule('55 10 * * *', () => runExclusive('database-backup', 60 * 60 * 1000, async () => {
   console.log('[Cron] Job started at:', new Date().toLocaleString());
 
   try {
@@ -155,8 +156,9 @@ cron.schedule('55 10 * * *', async () => {
 
   } catch (err) {
     console.error('[Cron] Backup failed:', err.message);
+    throw err; // recorded against the job (see utils/jobLock.js)
   }
-}, {
+}).catch(() => undefined), {
   timezone: "Asia/Kolkata"
 });
 }

@@ -12,7 +12,6 @@ const verifyWithPayPal = async (req) => {
   const result = await paypalUtil.client.execute({
     verb: 'POST',
     path: '/v1/notifications/verify-webhook-signature',
-    headers: { 'Content-Type': 'application/json' },
     body: {
       auth_algo: req.get('paypal-auth-algo'),
       cert_url: req.get('paypal-cert-url'),

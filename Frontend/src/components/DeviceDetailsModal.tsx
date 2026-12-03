@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { isAxiosError } from "axios";
+import { useDialogKeys } from "../hooks/useDialogKeys";
 import { getDeviceDetails, runDeviceAction } from "../services/user/rmm.service";
 import type { DeviceAction, DeviceDetails } from "../services/user/rmm.service";
 
@@ -37,6 +38,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 // Device details with safe, pre-defined remote actions. Everything shown and
 // every action is authorised by the API for the device's owner (or staff).
 export default function DeviceDetailsModal({ deviceId, onClose }: { deviceId: string; onClose: () => void }) {
+  const dialogRef = useDialogKeys(onClose);
   const [details, setDetails] = useState<DeviceDetails | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -80,7 +82,7 @@ export default function DeviceDetailsModal({ deviceId, onClose }: { deviceId: st
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6">
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Device details" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 focus:outline-none">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-gray-900 truncate">{d?.hostname ?? "Device"}</h2>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { jwtDecode } from 'jwt-decode';
 import Sidebar from '../components/Sidebar';
@@ -117,7 +117,10 @@ export default function AdminLayout() {
             </div>
           )}
           <RouteErrorBoundary>
-            {onboarding !== undefined && <Outlet />}
+            {/* Pages load on demand; the sidebar and header stay while one downloads. */}
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-slate-500">Loading…</p>}>
+              {onboarding !== undefined && <Outlet />}
+            </Suspense>
           </RouteErrorBoundary>
         </main>
       </div>

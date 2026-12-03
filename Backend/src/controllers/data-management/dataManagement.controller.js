@@ -1,7 +1,17 @@
 const { v2: cloudinary } = require("cloudinary");
 const { Readable } = require("stream");
+const axios = require("axios");
 const LogFile = require("../../models/log-file/Logfile.js");
 const systemLogger = require("../../utils/systemLogger");
+
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache" };
+
+// What the browser gets: no storage URL, so files are only reachable through
+// the authorised download route.
+const publicFields = (file) => ({
+  _id: file._id, public_id: file.public_id, name: file.name, size: file.size,
+  format: file.format, created_at: file.created_at,
+});
 
 function streamUpload(buffer, fileName) {
   return new Promise((resolve, reject) => {
@@ -9,6 +19,8 @@ function streamUpload(buffer, fileName) {
       {
         folder: "log-files",
         resource_type: "raw",
+        // Not publicly reachable: downloads go through downloadLogFile below.
+        type: "authenticated",
         public_id: fileName,
         use_filename: true,
         unique_filename: false,
@@ -34,6 +46,7 @@ const uploadLogFile = async (req, res) => {
       name: req.file.originalname,
       size: result.bytes,
       secure_url: result.secure_url,
+      delivery_type: result.type || "authenticated",
       format: result.format || req.file.originalname.split(".").pop() || "raw",
       created_at: result.created_at,
     });
@@ -48,7 +61,7 @@ const uploadLogFile = async (req, res) => {
       ipAddress: req.ip,
     });
 
-    return res.status(201).json({ success: true, data: logFile });
+    return res.status(201).json({ success: true, data: publicFields(logFile) });
   } catch (error) {
     await systemLogger({
       type: "error",
@@ -70,15 +83,10 @@ const getLogFiles = async (req, res) => {
   try {
     const files = await LogFile.find().sort({ created_at: -1 });
 
-    // Allow the browser and service worker to cache this list for 60 seconds.
-    // stale-while-revalidate lets the SW serve from cache instantly and
-    // refresh in the background — the file list stays snappy.
-    res.set({
-      "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
-      "Vary": "Accept-Encoding",
-    });
+    // Staff-only data: never stored by browsers, proxies or CDNs.
+    res.set(PRIVATE_HEADERS);
 
-    return res.status(200).json({ success: true, data: files });
+    return res.status(200).json({ success: true, data: files.map(publicFields) });
   } catch (error) {
     await systemLogger({
       type: "error",
@@ -94,10 +102,51 @@ const getLogFiles = async (req, res) => {
   }
 };
 
+// Streams a log file to a signed-in staff member. The storage URL is signed
+// here and never leaves the server.
+const downloadLogFile = async (req, res) => {
+  try {
+    const file = await LogFile.findOne({ public_id: decodeURIComponent(req.params.publicId) }).lean();
+    if (!file) return res.status(404).json({ success: false, message: "File not found" });
+
+    const url = cloudinary.url(file.public_id, {
+      resource_type: "raw", type: file.delivery_type || "upload", sign_url: true, secure: true,
+    });
+    const upstream = await axios.get(url, { responseType: "stream" });
+
+    await systemLogger({
+      type: "info",
+      action: "LOG_FILE_DOWNLOADED",
+      user: req.user?._id,
+      userEmail: req.user?.email,
+      details: `Log file downloaded: ${file.name}`,
+      module: "log-files",
+      ipAddress: req.ip,
+    });
+
+    res.set(PRIVATE_HEADERS);
+    res.attachment(file.name);
+    upstream.data.pipe(res);
+  } catch (error) {
+    await systemLogger({
+      type: "error",
+      action: "LOG_FILE_DOWNLOAD_ERROR",
+      user: req.user?._id,
+      userEmail: req.user?.email,
+      details: error.message,
+      module: "log-files",
+      ipAddress: req.ip,
+    });
+
+    return res.status(502).json({ success: false, message: "Could not fetch the file from storage" });
+  }
+};
+
 const deleteLogFile = async (req, res) => {
   try {
     const public_id = decodeURIComponent(req.params.publicId);
-    await cloudinary.uploader.destroy(public_id, { resource_type: "raw" });
+    const existing = await LogFile.findOne({ public_id }).select("delivery_type").lean();
+    await cloudinary.uploader.destroy(public_id, { resource_type: "raw", type: existing?.delivery_type || "upload" });
     await LogFile.findOneAndDelete({ public_id });
 
     await systemLogger({
@@ -128,4 +177,4 @@ const deleteLogFile = async (req, res) => {
   }
 };
 
-module.exports = { uploadLogFile, getLogFiles, deleteLogFile };
+module.exports = { uploadLogFile, getLogFiles, downloadLogFile, deleteLogFile };

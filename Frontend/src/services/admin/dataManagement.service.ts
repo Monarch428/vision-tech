@@ -32,7 +32,6 @@ export interface LogFile {
   public_id: string;
   name: string;
   size: number;
-  secure_url: string;
   format: string;
   created_at: string;
 }
@@ -55,3 +54,18 @@ export const uploadLogFile = (file: File) => {
 // DELETE /data-management/files/:publicId
 export const deleteLogFile = (public_id: string) =>
   API.delete(`/data-management/files/${encodeURIComponent(public_id)}`);
+
+// GET /data-management/files/:publicId/download — fetched with the staff
+// token and handed to the browser as a file; there is no public link.
+export const downloadLogFile = async (file: Pick<LogFile, 'public_id' | 'name'>) => {
+  const { data } = await API.get<Blob>(
+    `/data-management/files/${encodeURIComponent(file.public_id)}/download`,
+    { responseType: 'blob' }
+  );
+  const url = URL.createObjectURL(data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  URL.revokeObjectURL(url);
+};

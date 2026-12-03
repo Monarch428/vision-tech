@@ -13,6 +13,8 @@ import {
   assignTicket as assignTicketService,
 } from "../../services/admin/serviceRequest.service";
 import { getErrorMessage } from "../../utils/errors";
+import Notice, { type NoticeState } from "../../components/Notice";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 
 type Priority = "high" | "medium" | "low";
 type Status = "in-progress" | "open" | "resolved" | "closed";
@@ -101,6 +103,8 @@ function AssignWizard({
   );
   const [step, setStep] = useState<"select" | "confirm" | "done">("select");
   const [assigning, setAssigning] = useState(false);
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const dialogRef = useDialogKeys(onClose);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loadingAgents, setLoadingAgents] = useState(true);
 
@@ -137,13 +141,13 @@ function AssignWizard({
         assigned_by: userEmail,
       });
       if (!res.data.success) {
-        alert("Assignment failed");
+        setNotice({ type: "error", text: "The ticket could not be assigned. Please try again." });
         return;
       }
       setStep("done");
       onAssigned(ticket._id, selectedAgent, agent?.name || "", selectedStatus as Status);
     } catch (err: any) {
-      alert(getErrorMessage(err, "Server error"));
+      setNotice({ type: "error", text: getErrorMessage(err, "The ticket could not be assigned. Please try again.") });
     } finally {
       setAssigning(false);
     }
@@ -157,7 +161,8 @@ function AssignWizard({
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         onClick={onClose}
       />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Assign ticket" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden focus:outline-none">
+        <Notice notice={notice} onDismiss={() => setNotice(null)} className="m-3 mb-0" />
         {/* Header */}
         <div className="px-5 pt-5 pb-4 border-b border-gray-100 flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">

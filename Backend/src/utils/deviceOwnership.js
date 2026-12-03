@@ -1,12 +1,13 @@
 const tacticalService = require('../services/tacticalRmm.service');
-const { isStaff } = require('../middleware/auth.middleware');
+const gz = require('./gravityZoneClient');
+const { isStaff, STAFF_ROLES } = require('../middleware/auth.middleware');
 const { getRmmClientId, getUserSiteId } = require('./rmmTenancy');
 
 // Ownership comes from the Tactical RMM Site linked to the user's account.
 // Typed serial numbers or device names are never trusted: anyone could type
 // another customer's serial. Staff see every device in our Client.
 
-const normalize = (value) => String(value || '').trim().toLowerCase();
+const normalize = (value) => String(value || '').trim().toLowerCase().replace(/\.(local|lan)$/, '');
 
 // Staff ownership checks only need to know which Sites are in our Client; that
 // changes rarely, so it's cached briefly to save a Tactical call per request.
@@ -36,11 +37,42 @@ const userOwnsAgent = async (req, agent) => {
   return Boolean(siteId) && Number(agent.site) === Number(siteId);
 };
 
-// Bitdefender endpoints are matched to the hostnames of the user's RMM agents.
-const filterEndpointsForUser = async (req, endpoints) => {
-  if (isStaff(req)) return endpoints;
-  const hostnames = (await agentsForUser(req)).map((a) => normalize(a.hostname));
-  return endpoints.filter((e) => e.name && hostnames.includes(normalize(e.name)));
+// GravityZone endpoints `user` ({ id, role }) verifiably owns. GravityZone has
+// no link to our accounts, so an endpoint counts as the customer's only when
+// its name matches an RMM agent in their own Site AND that name is unambiguous:
+// no agent in another customer's Site and no second GravityZone endpoint uses
+// it. Hostnames, IP addresses and endpoint ids sent by the browser are never
+// proof on their own. Staff may act on every endpoint in our company.
+const ownedEndpointsForUser = async (user) => {
+  const endpoints = await gz.getAllEndpoints({ parentId: process.env.CYBERSHIELD_SOLO_ID, isManaged: true });
+  if (STAFF_ROLES.includes(user?.role)) return endpoints;
+
+  const siteId = user?.id && await getUserSiteId(user.id);
+  if (!siteId) return [];
+  const [mine, everyone] = await Promise.all([
+    tacticalService.listAgentsBySite(siteId),
+    tacticalService.listAgentsByClient(getRmmClientId()),
+  ]);
+  const myAgentIds = new Set(mine.map((a) => a.agent_id));
+  const myNames = new Set(mine.map((a) => normalize(a.hostname)).filter(Boolean));
+  const otherNames = new Set(everyone.filter((a) => !myAgentIds.has(a.agent_id)).map((a) => normalize(a.hostname)));
+  const nameCount = new Map();
+  for (const e of endpoints) nameCount.set(normalize(e.name), (nameCount.get(normalize(e.name)) || 0) + 1);
+
+  return endpoints.filter((e) => {
+    const name = normalize(e.name);
+    return myNames.has(name) && !otherNames.has(name) && nameCount.get(name) === 1;
+  });
 };
 
-module.exports = { agentsForUser, userOwnsAgent, filterEndpointsForUser };
+const userOwnsEndpoint = async (user, endpointId) =>
+  Boolean(endpointId) && (await ownedEndpointsForUser(user)).some((e) => String(e.id) === String(endpointId));
+
+// Keeps only the endpoints the requester owns (see ownedEndpointsForUser).
+const filterEndpointsForUser = async (req, endpoints) => {
+  if (isStaff(req)) return endpoints;
+  const owned = new Set((await ownedEndpointsForUser(req.user)).map((e) => String(e.id)));
+  return endpoints.filter((e) => owned.has(String(e.id)));
+};
+
+module.exports = { agentsForUser, userOwnsAgent, filterEndpointsForUser, ownedEndpointsForUser, userOwnsEndpoint };

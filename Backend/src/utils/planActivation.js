@@ -19,12 +19,29 @@ const nextInvoiceNumber = async () => {
 // Activates `plan` for `userId` after a verified payment (or a staff change when
 // no payment is passed). Keeps the subscription and the user's `plan` field in
 // sync, because device limits read the latter.
+//
+// Safe to run again for the same gateway payment: the subscription remembers
+// the transaction that last extended it and a payment is recorded once per
+// transaction, so a retry after a failure finishes whatever was left without
+// adding a second month or a second invoice.
 const activatePlan = async ({ userId, plan, payment }) => {
   const now = new Date();
 
   let subscription = await Subscription.findOne({ user: userId }).sort({ createdAt: -1 });
   if (!subscription) {
     subscription = new Subscription({ sub_id: await nextSubId(), user: userId, startDate: now });
+  }
+
+  const recorded = payment?.transactionId
+    ? await Payment.findOne({ transactionId: payment.transactionId, status: 'success' })
+    : null;
+  const alreadyApplied = Boolean(recorded)
+    || (payment?.transactionId && subscription.lastTransactionId === payment.transactionId);
+  if (alreadyApplied) {
+    await UserManagement.updateOne({ _id: userId }, { $set: { plan: plan.name } });
+    const paymentRecord = recorded || await recordPayment({ userId, subscription, plan, payment, now });
+    if (plan.price > 0) await provisionPaidCompany(await User.findById(userId));
+    return { subscription, payment: paymentRecord };
   }
 
   // Renewing the same paid plan early extends from its current end date, so
@@ -48,11 +65,22 @@ const activatePlan = async ({ userId, plan, payment }) => {
     pausedAt: null,
     renewalReminderSent: false,
     graceUntil: null,
+    ...(payment?.transactionId ? { lastTransactionId: payment.transactionId } : {}),
   });
   await subscription.save();
 
   await UserManagement.updateOne({ _id: userId }, { $set: { plan: plan.name } });
 
+  const paymentRecord = await recordPayment({ userId, subscription, plan, payment, now });
+
+  if (plan.price > 0) {
+    await provisionPaidCompany(await User.findById(userId));
+  }
+
+  return { subscription, payment: paymentRecord };
+};
+
+const recordPayment = async ({ userId, subscription, plan, payment, now }) => {
   let paymentRecord = null;
   if (payment?.pendingRecordId) {
     // A payment the gateway held as pending has now completed: finish that record.
@@ -83,12 +111,7 @@ const activatePlan = async ({ userId, plan, payment }) => {
       paidAt: now,
     });
   }
-
-  if (plan.price > 0) {
-    await provisionPaidCompany(await User.findById(userId));
-  }
-
-  return { subscription, payment: paymentRecord };
+  return paymentRecord;
 };
 
 module.exports = { activatePlan, nextSubId };

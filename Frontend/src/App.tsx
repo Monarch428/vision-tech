@@ -1,38 +1,46 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import LoginPage from "./pages/auth/LoginPage";
-import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
-import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
 import AdminLayout from "./layouts/adminlayouts";
-import Dashboard from "./pages/user/Dashboard";
-import UserManagement from "./pages/admin/UserManagement";
-import Subscriptions from "./pages/admin/Subscriptions";
-import Systemlogs from "./pages/admin/SystemLogs";
-import Support from "./pages/user/Support";
-import SelfHelp from "./pages/user/Selfhelp";
-import Profile from "./pages/user/Profile";
-import AdminManagement from "./pages/admin/adminManagement";
-import ServiceRequest from "./pages/admin/ServiceRequest";
-import Antivirus from "./pages/user/Antivirus";
-import BillingSub from "./pages/user/BillingSub";
-import SystemConfig from "./pages/system/systemConfig";
-import { useEffect, useRef } from "react";
-import DataManagement from "./pages/admin/dataManagement";
-import ExternalServiceAccess from "./pages/admin/externalServiceAcess";
-import DevicesConsole from "./pages/admin/DevicesConsole";
-import Payments from "./pages/admin/Payments";
+import { lazy, Suspense, useEffect, useRef } from "react";
 // import SupportBookings from "./pages/admin/SupportBookings";
-import OtpVerificationPage from "./pages/auth/OtpVerificationPage";
-import NetworkRestartGuide from "./pages/user/NetworkRestartGuide";
-import RMM from "./pages/user/rmm";
-import CreateAccountPage from "./pages/auth/userAccountPage";
 import HomePage from "./pages/home/homePage";
-import PrivacyPolicy from "./pages/home/privacyPolicy";
-import TermsConditions from "./pages/home/termsConditions";
-import CompanyWorkspace from "./pages/user/CompanyWorkspace";
-import CompanyPilot from "./pages/admin/CompanyPilot";
-import Onboarding from "./pages/user/Onboarding";
 import NotFound from "./pages/NotFound";
 import { RouteErrorBoundary } from "./components/ErrorBoundary";
+
+// Every screen except the landing and login pages is its own chunk, downloaded
+// the first time it is opened, so the first load no longer carries the admin
+// tables, charts, PDF export and payment code.
+const ForgotPasswordPage = lazy(() => import("./pages/auth/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("./pages/auth/ResetPasswordPage"));
+const Dashboard = lazy(() => import("./pages/user/Dashboard"));
+const UserManagement = lazy(() => import("./pages/admin/UserManagement"));
+const Subscriptions = lazy(() => import("./pages/admin/Subscriptions"));
+const Systemlogs = lazy(() => import("./pages/admin/SystemLogs"));
+const Support = lazy(() => import("./pages/user/Support"));
+const SelfHelp = lazy(() => import("./pages/user/Selfhelp"));
+const Profile = lazy(() => import("./pages/user/Profile"));
+const AdminManagement = lazy(() => import("./pages/admin/adminManagement"));
+const ServiceRequest = lazy(() => import("./pages/admin/ServiceRequest"));
+const Antivirus = lazy(() => import("./pages/user/Antivirus"));
+const BillingSub = lazy(() => import("./pages/user/BillingSub"));
+const SystemConfig = lazy(() => import("./pages/system/systemConfig"));
+const DataManagement = lazy(() => import("./pages/admin/dataManagement"));
+const ExternalServiceAccess = lazy(() => import("./pages/admin/externalServiceAcess"));
+const DevicesConsole = lazy(() => import("./pages/admin/DevicesConsole"));
+const Payments = lazy(() => import("./pages/admin/Payments"));
+const OtpVerificationPage = lazy(() => import("./pages/auth/OtpVerificationPage"));
+const NetworkRestartGuide = lazy(() => import("./pages/user/NetworkRestartGuide"));
+const RMM = lazy(() => import("./pages/user/rmm"));
+const CreateAccountPage = lazy(() => import("./pages/auth/userAccountPage"));
+const PrivacyPolicy = lazy(() => import("./pages/home/privacyPolicy"));
+const TermsConditions = lazy(() => import("./pages/home/termsConditions"));
+const CompanyWorkspace = lazy(() => import("./pages/user/CompanyWorkspace"));
+const CompanyPilot = lazy(() => import("./pages/admin/CompanyPilot"));
+const Onboarding = lazy(() => import("./pages/user/Onboarding"));
+
+function PageLoading() {
+  return <div role="status" className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading…</div>;
+}
 
 function App() {
   const initialized = useRef(false);
@@ -45,6 +53,7 @@ function App() {
   return (
     <BrowserRouter>
       <RouteErrorBoundary variant="app">
+      <Suspense fallback={<PageLoading />}>
       <Routes>
         {/* Public */}
         <Route path="/" element={<Navigate to="/home" replace />} />
@@ -91,6 +100,7 @@ function App() {
 
         <Route path="*" element={<NotFound />} />
       </Routes>
+      </Suspense>
       </RouteErrorBoundary>
     </BrowserRouter>
   );

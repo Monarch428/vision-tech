@@ -1,6 +1,7 @@
 const Antivirus = require('../../models/antivirus/AntivirusSchedule');
 const systemLogger = require("../../utils/systemLogger");
 const bitdefender = require("../../services/bitdefender.service");
+const { userOwnsEndpoint } = require("../../utils/deviceOwnership");
 
 const createAntivirusSchedule = async (req, res) => {
   try {
@@ -12,6 +13,11 @@ const createAntivirusSchedule = async (req, res) => {
       numberOfDevices,
       endpointId,
     } = req.body;
+
+    // The device to scan must belong to the account booking it.
+    if (endpointId && !(await userOwnsEndpoint(req.user, endpointId))) {
+      return res.status(404).json({ success: false, message: "Device not found" });
+    }
 
     const lastBooking = await Antivirus.findOne({
       ticket_no: { $exists: true, $ne: null },

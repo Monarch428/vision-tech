@@ -8,7 +8,8 @@ const rmm = require('../../utils/tacticalRmmClient');
 const gz = require('../../utils/gravityZoneClient');
 const { getAntivirusRunLimit, canRunAntivirusScan } = require('../../utils/antivirusRunLimit');
 
-const { agentsForUser, userOwnsAgent, filterEndpointsForUser } = require('../../utils/deviceOwnership');
+const { agentsForUser, userOwnsAgent, filterEndpointsForUser, ownedEndpointsForUser, userOwnsEndpoint } = require('../../utils/deviceOwnership');
+const { isStaff } = require('../../middleware/auth.middleware');
 const categoryMap = {
   'browser-cleanup': 'browser',
   'network-restart': 'network',
@@ -106,9 +107,8 @@ const resolveSafeBackupPath = (storedPath) => {
   return resolved;
 };
 
-async function matchEndpointForUser(userId) {
-  console.log("[matchEndpointForUser] called with userId:", userId);
-  const device = await DeviceAntivirus.findOne({ user: userId });
+async function matchEndpointForUser(user) {
+  const device = await DeviceAntivirus.findOne({ user: user.id });
   if (!device?.hostname) {
     console.log("[matchEndpointForUser] no hostname, returning null");
     return null;
@@ -124,7 +124,8 @@ async function matchEndpointForUser(userId) {
   });
   console.log("[matchEndpointForUser] gz returned items count:", items?.length);
   const match = (items || []).find((e) => e.name?.toLowerCase() === device.hostname.toLowerCase());
-  return match || null;
+  // The hostname was typed by the customer, so it proves nothing on its own.
+  return match && (await userOwnsEndpoint(user, match.id)) ? match : null;
 }
 
 // ─── matchEndpointById ────────────────────────────────────────────────────
@@ -220,6 +221,8 @@ const startTool = async (req, res) => {
 
         const antivirusRecord = await DeviceAntivirus.findOne({ user: req.user.id });
         let endpointId = antivirusRecord?.bitdefenderEndpointId;
+        // A saved id is re-checked on every use: it may predate ownership checks.
+        if (endpointId && !(await userOwnsEndpoint(req.user, endpointId))) endpointId = null;
 
         if (!endpointId) {
           const match = await findMatchingBitdefenderEndpoint(
@@ -280,7 +283,7 @@ const startTool = async (req, res) => {
 const getToolStatus = async (req, res) => {
   try {
     const tool = await SelfHelpTool.findById(req.params.id);
-    if (!tool) {
+    if (!tool || (!isStaff(req) && String(tool.user) !== String(req.user.id))) {
       return res.status(404).json({ success: false, message: 'Tool not found' });
     }
 
@@ -386,7 +389,7 @@ const getEndpoints = async (req, res) => {
 // ─── getScanResults ───────────────────────────────────────────────────────────
 const getScanResults = async (req, res) => {
   try {
-    const records = await SelfHelpTool.find({ category: 'security' })
+    const records = await SelfHelpTool.find({ category: 'security', ...(isStaff(req) ? {} : { user: req.user.id }) })
       .sort({ scanStartedAt: -1 })
       .limit(10)
       .populate('user', 'name email')
@@ -413,9 +416,13 @@ const getScanReport = async (req, res) => {
         ? req.query.endpointId.trim()
         : null;
 
+    if (requestedEndpointId && !(await userOwnsEndpoint(req.user, requestedEndpointId))) {
+      return res.status(404).json({ success: false, message: 'Endpoint not found' });
+    }
+
     const match = requestedEndpointId
       ? await matchEndpointById(requestedEndpointId)
-      : await matchEndpointForUser(userId);
+      : await matchEndpointForUser(req.user);
 
     if (!match) {
       return res.status(200).json({
@@ -839,9 +846,9 @@ const getBitdefenderEndpoint = async (req, res) => {
     const clientIp = getClientIp(req);
     console.log('[getBitdefenderEndpoint] clientIp:', clientIp);
 
-    const result = { items: await gz.getAllEndpoints({ parentId: process.env.CYBERSHIELD_SOLO_ID, isManaged: true }) };
-    const endpoints = result?.items || [];
-    console.log('[getBitdefenderEndpoint] endpoint ips:', endpoints.map((e) => `${e.name}:${e.ip}`));
+    // Customers behind the same public IP must not be handed each other's
+    // endpoint, so only endpoints this account owns are candidates.
+    const endpoints = await ownedEndpointsForUser(req.user);
 
     if (!clientIp || !endpoints.length) {
       return res.status(200).json({ success: true, endpoint: null });
@@ -890,7 +897,7 @@ const runBitdefenderScan = async (req, res) => {
       user: req.user.id,
     });
 
-    if (!device?.bitdefenderEndpointId) {
+    if (!device?.bitdefenderEndpointId || !(await userOwnsEndpoint(req.user, device.bitdefenderEndpointId))) {
       return res.status(400).json({
         success: false,
         message: "Bitdefender endpoint not found",
@@ -978,7 +985,8 @@ const getBitdefenderInstallStatus = async (req, res) => {
           (e) => e.name?.toLowerCase() === record.hostname.toLowerCase()
         );
 
-        if (match) {
+        // The hostname was typed by the customer; link it only when it is their device.
+        if (match && (await userOwnsEndpoint(req.user, match.id))) {
           record.installStatus = 'installed';
           record.installCompletedAt = new Date();
           record.bitdefenderEndpointId = match.id;

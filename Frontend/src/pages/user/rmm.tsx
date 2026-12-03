@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 import { getDevices, generateInstaller, removeDevice } from "../../services/user/rmm.service";
 import RmmAlertsPanel from "../../components/RmmAlertsPanel";
 import DeviceDetailsModal from "../../components/DeviceDetailsModal";
@@ -402,6 +403,7 @@ function StatCard({
 type ModalStep = "form" | "result";
 
 function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void; onDeviceLikelyAdded: () => void }) {
+  const dialogRef = useDialogKeys(onClose);
   const [step, setStep] = useState<ModalStep>("form");
 
   const [plat, setPlat] = useState<GenerateInstallerPayload["plat"]>("windows");
@@ -462,10 +464,10 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
-      <div className="bg-white rounded-2xl p-5 sm:p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Add a device" className="bg-white rounded-2xl p-5 sm:p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto focus:outline-none">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-gray-900">Add New Device</h2>
-          <button onClick={onClose} className="text-gray-500 hover:text-gray-800">
+          <button onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-800">
             <XIcon />
           </button>
         </div>

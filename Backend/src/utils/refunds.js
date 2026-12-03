@@ -4,7 +4,7 @@ const UserManagement = require('../models/user-management/User');
 const { activatePlan } = require('./planActivation');
 const { claim, release } = require('./paymentClaims');
 const { getStripe } = require('./stripe');
-const { paypal, client: paypalClient } = require('./paypal');
+const { client: paypalClient } = require('./paypal');
 const { sendRefundNotice } = require('./paymentNotifications');
 const systemLogger = require('./systemLogger');
 
@@ -22,9 +22,12 @@ const refundAtGateway = async (payment) => {
     return refund.id;
   }
   if (payment.paymentMethod === 'paypal') {
-    const request = new paypal.payments.CapturesRefundRequest(payment.transactionId);
-    request.requestBody({}); // empty body = full refund
-    const response = await paypalClient.execute(request);
+    const response = await paypalClient.execute({
+      verb: 'POST',
+      path: `/v2/payments/captures/${encodeURIComponent(payment.transactionId)}/refund`,
+      body: {}, // empty body = full refund
+      requestId: `refund-${payment._id}`,
+    });
     return response.result.id;
   }
   throw httpError(400, 'Only PayPal and Stripe payments can be refunded from the portal.');

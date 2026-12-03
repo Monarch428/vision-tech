@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 import { capturePaypalOrder, confirmStripePayment, createPaypalOrder, createStripeCheckout, downloadInvoice, getMyInvoices, getMySubscription, getPlans, updateSubscription } from "../../services/user/billingSub.service";
 import { getErrorMessage } from "../../utils/errors";
 
@@ -146,6 +147,7 @@ function PlanChangeWizard({
   onConfirm: (provider: PaymentProvider) => void;
   onClose: () => void;
 }) {
+  const dialogRef = useDialogKeys(onClose);
   const [step, setStep] = useState<"choose" | "confirm">("choose");
   // Upgrades take effect immediately; scheduled upgrades are not supported by the API.
   const [selected, setSelected] = useState<"now" | null>("now");
@@ -178,7 +180,7 @@ function PlanChangeWizard({
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
         onClick={onClose}
       />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-[360px] overflow-hidden">
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Change plan" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-[360px] overflow-hidden focus:outline-none">
         {/* Header */}
         <div className="px-5 pt-4 pb-3 border-b border-gray-300 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -500,6 +502,7 @@ export default function BillingSub() {
 
   const [wizardPlan, setWizardPlan] = useState<(typeof PLANS)[0] | null>(null);
   const [paypalPlan, setPaypalPlan] = useState<(typeof PLANS)[0] | null>(null);
+  const paypalDialogRef = useDialogKeys(() => setPaypalPlan(null), Boolean(paypalPlan));
 
   const isPausedByAdmin = sub?.status === "paused";
 
@@ -755,7 +758,7 @@ export default function BillingSub() {
             className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setPaypalPlan(null)}
           />
-          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-[400px] p-6">
+          <div ref={paypalDialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Pay with PayPal" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-[400px] p-6 focus:outline-none">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-bold text-gray-900">
                 Pay with PayPal
@@ -943,7 +946,7 @@ export default function BillingSub() {
                     ),
                   },
                   {
-                    label: isCancelled ? "Deactivates On" : "Next Billing Date",
+                    label: isCancelled ? "Deactivates On" : "Renew By",
                     value:
                       isCancelled && sub?.nextRenewalDate
                         ? new Date(sub.nextRenewalDate).toLocaleDateString(

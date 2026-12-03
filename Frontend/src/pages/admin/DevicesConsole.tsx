@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 import { isAxiosError } from "axios";
 import { getAuditLog, getConsole } from "../../services/user/rmm.service";
 import type { AuditEntry, ConsoleData, ConsoleDevice, ConsoleFilters } from "../../services/user/rmm.service";
@@ -28,10 +29,11 @@ function StatCard({ label, value, tone = "text-gray-900" }: { label: string; val
 // Moving a device between customers happens in Tactical RMM (this API key can't
 // edit agents); the portal follows the device's Site automatically.
 function MoveDeviceDialog({ device, tacticalUrl, onClose }: { device: ConsoleDevice; tacticalUrl: string | null; onClose: () => void }) {
+  const dialogRef = useDialogKeys(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3">
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Move device" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3 focus:outline-none">
         <h2 className="text-lg font-bold text-gray-900">Move {device.hostname}</h2>
         <p className="text-sm text-gray-600">
           Devices belong to the customer linked to their RMM Site. To give this device to another customer, change its Site in

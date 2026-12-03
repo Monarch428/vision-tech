@@ -3,6 +3,7 @@ const Subscription = require("../models/subscription/Subscription");
 const sendEmail = require("../utils/sendEmail");
 const systemLogger = require("../utils/systemLogger");
 const SystemConfig = require('../models/system-config/SystemConfig')
+const { runExclusive } = require("../utils/jobLock");
 
 // Emails customers whose paid plan renews within 3 days (once per period).
 // Controlled by System Configuration → Notifications → Subscription Renewals.
@@ -53,7 +54,7 @@ const runSubscriptionReminder = async () => {
 
 const startSubscriptionReminder = () => {
   cron.schedule("0 9 * * *", () => {
-    runSubscriptionReminder().catch((error) => console.log("Reminder cron error:", error.message));
+    runExclusive("subscription-reminder", 30 * 60 * 1000, runSubscriptionReminder).catch((error) => console.log("Reminder cron error:", error.message));
   });
 };
 

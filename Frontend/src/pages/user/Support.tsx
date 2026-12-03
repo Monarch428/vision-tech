@@ -11,6 +11,8 @@ import {
   type SupportUsage,
 } from "../../services/user/dashboard.service";
 import { getErrorMessage } from "../../utils/errors";
+import Notice, { type NoticeState } from "../../components/Notice";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 type Tab = "my-tickets" | "support-request";
 
 const statusStyles: Record<Status, string> = {
@@ -232,6 +234,7 @@ function TicketDetailModal({
   requestNumber: number;
   onClose: () => void;
 }) {
+  const dialogRef = useDialogKeys(onClose);
   const activity: TicketActivity[] = ticket.updates || ticket.comments || ticket.history || [];
 
   const attachmentName = (a: string | { name?: string; url?: string }) =>
@@ -245,7 +248,8 @@ function TicketDetailModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md sm:max-w-lg lg:max-w-xl flex flex-col max-h-[90vh] sm:max-h-[85vh] animate-[fadeIn_0.15s_ease-out]"
+        ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label={`Request ${requestNumber}`}
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-md sm:max-w-lg lg:max-w-xl flex flex-col max-h-[90vh] sm:max-h-[85vh] animate-[fadeIn_0.15s_ease-out] focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between px-5 sm:px-6 pt-5 sm:pt-6 pb-4 flex-shrink-0 border-b border-gray-100">
@@ -478,6 +482,7 @@ function SupportRequestForm() {
 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [notice, setNotice] = useState<NoticeState>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) setFiles(Array.from(e.target.files));
@@ -497,8 +502,9 @@ function SupportRequestForm() {
     (!wantsCall || (!!date && !!duration));
 
   const handleSubmit = async () => {
+    setNotice(null);
     if (!isValid) {
-      alert("Please fill in all required fields before submitting.");
+      setNotice({ type: "error", text: "Please fill in all required fields before submitting." });
       return;
     }
     try {
@@ -516,7 +522,7 @@ function SupportRequestForm() {
       setWantsCall(false); setDate(""); setDuration("");
       setTimeout(() => setSubmitted(false), 3000);
     } catch (err: any) {
-      alert(getErrorMessage(err, "Server error"));
+      setNotice({ type: "error", text: getErrorMessage(err, "We couldn't send your request. Please try again.") });
     } finally {
       setSubmitting(false);
     }
@@ -528,8 +534,9 @@ function SupportRequestForm() {
         <h2 className="text-lg font-semibold text-gray-800">Support Request</h2>
         <p className="text-sm sm:text-md text-gray-500">Tell us what's going on — optionally book a call with our team.</p>
       </div>
+      <Notice notice={notice} onDismiss={() => setNotice(null)} className="mb-4" />
       {submitted && (
-        <div className="mb-4 flex items-center gap-2 rounded-xl bg-green-50 border border-green-200 text-green-700 text-sm px-4 py-3">
+        <div role="status" className="mb-4 flex items-center gap-2 rounded-xl bg-green-50 border border-green-200 text-green-700 text-sm px-4 py-3">
           <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" className="flex-shrink-0">
             <path d="M20 6 9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>

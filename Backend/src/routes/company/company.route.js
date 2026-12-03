@@ -42,7 +42,12 @@ router.get('/me/devices/:agentId', requirePaidCompanyMember, async (req, res, ne
   try { res.json({ success: true, device: await operations.getCompanyDevice(req.company._id, req.params.agentId) }); } catch (error) { next(error); }
 });
 
-router.post('/me/devices/generate-installer', requirePaidCompanyMember, async (req, res, next) => {
+// Viewers may look but not change anything at the providers.
+const requireCompanyEditor = (req, res, next) => (req.companyRole === 'viewer'
+  ? res.status(403).json({ message: 'Your company role is read-only' })
+  : next());
+
+router.post('/me/devices/generate-installer', requirePaidCompanyMember, requireCompanyEditor, async (req, res, next) => {
   try { res.json({ success: true, ...(await operations.generateCompanyInstaller(req.company._id, req.body || {})) }); } catch (error) { next(error); }
 });
 
@@ -53,7 +58,7 @@ router.get('/me/antivirus/endpoints', requirePaidCompanyMember, async (req, res,
   } catch (error) { next(error); }
 });
 
-router.post('/me/antivirus/scans', requirePaidCompanyMember, async (req, res, next) => {
+router.post('/me/antivirus/scans', requirePaidCompanyMember, requireCompanyEditor, async (req, res, next) => {
   try { res.status(202).json({ success: true, task: await operations.createCompanyAntivirusScan(req.company._id, req.body?.endpointId) }); } catch (error) { next(error); }
 });
 

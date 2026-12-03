@@ -4,6 +4,11 @@ import { useEffect, useState } from 'react';
 import Cookies from "js-cookie";
 import { clearCache } from "../../src/hooks/useCacheStorage";
 import { currentUserRole } from '../../src/services/admin/userManagement.service';
+import { logoutUser } from '../services/auth/auth.service';
+
+// The company features only exist where the backend enables its staging pilot
+// (ENABLE_COMPANY_PILOT); everywhere else their menu entries stay hidden.
+const COMPANY_PILOT = import.meta.env.VITE_ENABLE_COMPANY_PILOT === 'true';
 
 interface SidebarProps {
   open: boolean;
@@ -16,7 +21,7 @@ const PLATFORM_ITEMS = [
   { id: 'support', label: 'Support', path: '/user/support', icon: 'support' },
   { id: 'antivirus', label: 'Antivirus', path: '/user/antivirus', icon: 'antivirus' },
   { id: 'rmm', label: 'RMM', path: '/user/rmm', icon: 'monitor-check' },
-  { id: 'company', label: 'Company Workspace', path: '/user/company', icon: 'users' },
+  ...(COMPANY_PILOT ? [{ id: 'company', label: 'Company Workspace', path: '/user/company', icon: 'users' }] : []),
   { id: 'billingsubscriptions', label: 'Billing Subscriptions', path: '/user/billingsubscriptions', icon: 'card' }
 ];
 
@@ -27,7 +32,7 @@ const ADMIN_ITEMS = [
   { id: 'subscriptions', label: 'Subscriptions', path: '/admin/subscriptions', icon: 'card' },
   { id: 'payments', label: 'Payments', path: '/admin/payments', icon: 'card' },
   { id: 'servicerequest', label: 'Support Request', path: '/admin/serviceRequest', icon: 'settings' },
-  { id: 'company-pilot', label: 'Company Pilot', path: '/admin/company-pilot', icon: 'users' },
+  ...(COMPANY_PILOT ? [{ id: 'company-pilot', label: 'Company Pilot', path: '/admin/company-pilot', icon: 'users' }] : []),
   // { id: 'supportBookings', label: 'Support Booking', path: '/admin/supportBookings', icon: 'booking' },
   { id: 'Systemlogs', label: 'System Logs', path: '/admin/Systemlogs', icon: 'system-logs' },
 ];
@@ -125,6 +130,9 @@ export default function Sidebar({ open, onClose }: SidebarProps) {
   const handleNav = (path: string) => { navigate(path); onClose(); };
 
   const handleLogout = async () => {
+    const token = localStorage.getItem('token');
+    // Best effort: the browser is signed out even if the server can't be reached.
+    if (token) await logoutUser(token).catch(() => undefined);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     Cookies.remove('user');

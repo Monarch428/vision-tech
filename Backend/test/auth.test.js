@@ -77,8 +77,11 @@ test('password reset links work once and respect the minimum length', async () =
 
 test('refresh issues a new token and requires a valid one', async () => {
   assert.equal((await t.request('POST', '/auth/refresh-token')).status, 401);
+  // The password resets above signed out the session from before them.
+  assert.equal((await t.request('POST', '/auth/refresh-token', { token: t.tokens.user })).status, 401);
+  const current = (await t.request('POST', '/auth/login', { body: { email: EMAIL, password: 'User@12345' } })).body.token;
   await new Promise((r) => setTimeout(r, 1100));
-  const res = await t.request('POST', '/auth/refresh-token', { token: t.tokens.user });
+  const res = await t.request('POST', '/auth/refresh-token', { token: current });
   assert.equal(res.status, 200);
-  assert.notEqual(res.body.token, t.tokens.user);
+  assert.notEqual(res.body.token, current);
 });

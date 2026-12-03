@@ -1,5 +1,4 @@
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const User = require('../../models/auth/User');
@@ -12,6 +11,7 @@ const sendEmail = require('../../utils/sendEmail');
 const systemLogger = require("../../utils/systemLogger");
 const systemConfigModel = require('../../models/system-config/SystemConfig');
 const { provisionUserSite } = require('../../utils/rmmTenancy');
+const { signToken, revokeSessions } = require('../../utils/sessions');
 
 const LOCK_DURATION_MS = 24 * 60 * 60 * 1000;
 
@@ -25,15 +25,7 @@ const emailAdminAboutNewUser = (message) =>
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const generateToken = async (user) => {
-  const config = await systemConfig.findOne();
-  const expiresIn = config?.security?.sessionTimeoutMinutes || 10;
-  return jwt.sign(
-    { id: user._id, email: user.email, role: user.role },
-    process.env.JWT_SECRET,
-    { expiresIn: `${expiresIn}m` }
-  );
-};
+const generateToken = (user) => signToken(user._id);
 
 const generateOtp = () => crypto.randomInt(100000, 999999).toString();
 
@@ -699,6 +691,8 @@ const resetPassword = async (req, res) => {
     user.loginAttempts = 0;
     user.lockUntil = undefined;
     await user.save();
+    // Anyone still signed in with the old password is signed out.
+    await revokeSessions(user._id);
 
     await systemLogger({
       type: 'success', action: 'USER_PASSWORD_RESET', user: user._id,
@@ -714,8 +708,9 @@ const resetPassword = async (req, res) => {
 
 const logout = async (req, res) => {
   try {
+    // Ends the session on the server too, so a copied token stops working.
+    await revokeSessions(req.user.id);
     logger.info(`User ${req.user?.email} logged out`);
-    destroySessionLogger();
     res.status(200).json({ message: "Logged out successfully" });
   } catch (error) {
     res.status(500).json({ message: error.message });

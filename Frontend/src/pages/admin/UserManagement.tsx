@@ -18,6 +18,8 @@ import TableHead from "@mui/material/TableHead";
 import TablePagination from "@mui/material/TablePagination";
 import TableRow from "@mui/material/TableRow";
 import { getErrorMessage } from "../../utils/errors";
+import Notice, { type NoticeState } from "../../components/Notice";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 
 interface User {
   _id: string;
@@ -255,6 +257,8 @@ function ActionsMenu({
       <button
         ref={btnRef}
         onClick={handleOpen}
+        aria-label="User actions"
+        aria-haspopup="menu"
         className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="text-gray-500">
@@ -622,12 +626,17 @@ export default function UserManagement() {
     }
   };
 
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const addDialogRef = useDialogKeys(() => setShowAdd(false), showAdd);
+  const editDialogRef = useDialogKeys(() => setShowEdit(false), showEdit);
+
   const handleDelete = async (id: string, action: "toggle" | "delete") => {
+    setNotice(null);
     try {
       await deleteUser(id, action);
       fetchUsers();
     } catch (err: any) {
-      alert(getErrorMessage(err, "Failed to delete user."));
+      setNotice({ type: "error", text: getErrorMessage(err, "The user could not be changed. Please try again.") });
     }
   };
 
@@ -636,6 +645,7 @@ export default function UserManagement() {
 
   return (
     <>
+      <Notice notice={notice} onDismiss={() => setNotice(null)} className="mb-4" />
       {/* ── Page Header ── */}
       <div className="flex items-start justify-between gap-3 mb-6">
         <div className="min-w-0">
@@ -921,10 +931,10 @@ export default function UserManagement() {
       {/* ── Add User Modal ── */}
       {showAdd && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md flex flex-col max-h-[90vh]">
+          <div ref={addDialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Add new user" className="bg-white rounded-2xl shadow-xl w-full max-w-md flex flex-col max-h-[90vh] focus:outline-none">
             <div className="flex items-center justify-between px-6 pt-6 pb-3 flex-shrink-0">
               <h2 className="text-lg font-bold text-gray-900">Add New User</h2>
-              <button onClick={() => setShowAdd(false)} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
+              <button onClick={() => setShowAdd(false)} aria-label="Close" className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
                 <svg width="16" height="16" fill="none" stroke="#374151" strokeWidth="2" viewBox="0 0 24 24">
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
@@ -1125,10 +1135,10 @@ export default function UserManagement() {
       {/* ── Edit Wizard Modal ── */}
       {showEdit && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md flex flex-col max-h-[90vh]">
+          <div ref={editDialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Edit user" className="bg-white rounded-2xl shadow-xl w-full max-w-md flex flex-col max-h-[90vh] focus:outline-none">
             <div className="flex items-center justify-between px-6 pt-6 pb-4 flex-shrink-0">
               <h2 className="text-lg font-bold text-gray-900">Edit User</h2>
-              <button onClick={() => setShowEdit(false)} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
+              <button onClick={() => setShowEdit(false)} aria-label="Close" className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
                 <svg width="16" height="16" fill="none" stroke="#374151" strokeWidth="2" viewBox="0 0 24 24">
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>

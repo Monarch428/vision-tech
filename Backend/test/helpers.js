@@ -34,6 +34,8 @@ Object.assign(process.env, {
   PAYPAL_WEBHOOK_ID: 'WH-TEST',
   FRONTEND_URL: 'http://localhost:5173',
   DEVICE_IDENTITY_PUBLIC_API_URL: 'http://localhost:5001/api',
+  // Never send real email from tests, whatever the developer's .env contains.
+  SMTP_HOST: '', SMTP_PORT: '', SMTP_USER: '', SMTP_PASS: '',
 });
 
 const mongoose = require('mongoose');

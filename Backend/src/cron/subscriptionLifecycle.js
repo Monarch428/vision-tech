@@ -7,6 +7,7 @@ const { describeLimit } = require('../utils/planLimits');
 const { enforceDeviceLimit } = require('./rmmDeviceSync');
 const sendEmail = require('../utils/sendEmail');
 const systemLogger = require('../utils/systemLogger');
+const { runExclusive } = require('../utils/jobLock');
 
 // Policy B1: when a paid plan's period ends without renewal (expired, or
 // cancelled and the paid period is over), service continues for a 7-day grace
@@ -90,7 +91,7 @@ const runSubscriptionLifecycle = async (now = new Date()) => {
 
 const startSubscriptionLifecycle = () => {
   cron.schedule('30 0 * * *', () => {
-    runSubscriptionLifecycle().catch((error) =>
+    runExclusive('subscription-lifecycle', 30 * 60 * 1000, () => runSubscriptionLifecycle()).catch((error) =>
       systemLogger({ type: 'error', action: 'SUBSCRIPTION_LIFECYCLE_ERROR', details: error.message, module: 'subscriptions' })
     );
   });

@@ -114,8 +114,16 @@ export const resetPassword = async (token: string, password: string): Promise<{ 
 
 // Exchanges a still-valid token for a fresh one (sliding session).
 export const refreshAuthToken = async (token: string): Promise<{ token: string }> => {
-  const response = await API.post('/auth/refresh-token', null, {
+  // An empty object, not null: axios would send the JSON text "null", which the API rejects.
+  const response = await API.post('/auth/refresh-token', {}, {
     headers: { Authorization: `Bearer ${token}` },
   });
   return response.data;
+};
+
+// Ends the session on the server, so the token stops working everywhere.
+export const logoutUser = async (token: string): Promise<void> => {
+  await API.post('/auth/logout', {}, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
 };

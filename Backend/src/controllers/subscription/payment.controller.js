@@ -6,7 +6,7 @@ const { refundPayment } = require('../../utils/refunds');
 const { fulfilPaypalCapture, recordPendingCapture, recordFailedCapture, parseCustomId } = require('../../utils/paypalPayments');
 const UserManagement = require('../../models/user-management/User');
 const { isStaff } = require('../../middleware/auth.middleware');
-const { paypal, client } = require('../../utils/paypal');
+const { client } = require('../../utils/paypal');
 const systemLogger = require("../../utils/systemLogger");
 
 // ─── GET /api/payments/my ─────────────────────────────────────────────────────
@@ -289,16 +289,18 @@ const createPaypalOrder = async (req, res) => {
       return res.status(400).json({ message: 'Choose a valid paid plan' });
     }
 
-    const request = new paypal.orders.OrdersCreateRequest();
-    request.requestBody({
-      intent: 'CAPTURE',
-      purchase_units: [{
-        custom_id: `${req.user.id}:${plan.name}`,
-        description: `Vision Tech ${plan.name} plan (${plan.billingCycle})`,
-        amount: { currency_code: 'USD', value: plan.price.toFixed(2) },
-      }],
+    const order = await client.execute({
+      verb: 'POST',
+      path: '/v2/checkout/orders',
+      body: {
+        intent: 'CAPTURE',
+        purchase_units: [{
+          custom_id: `${req.user.id}:${plan.name}`,
+          description: `Vision Tech ${plan.name} plan (${plan.billingCycle})`,
+          amount: { currency_code: 'USD', value: plan.price.toFixed(2) },
+        }],
+      },
     });
-    const order = await client.execute(request);
 
     await systemLogger({
       type: "success",
@@ -351,7 +353,11 @@ const capturePaypalOrder = async (req, res) => {
 
     let capture;
     try {
-      capture = await client.execute(new paypal.orders.OrdersCaptureRequest(orderId));
+      capture = await client.execute({
+        verb: 'POST',
+        path: `/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`,
+        requestId: `capture-${orderId}`, // a retried capture is the same capture
+      });
     } catch (error) {
       // PayPal rejected the funding source (e.g. card declined): the buyer can
       // pick another one in the same PayPal window.

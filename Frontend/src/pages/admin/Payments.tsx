@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 import { isAxiosError } from "axios";
 import { downloadInvoiceAsStaff, getAdminPayments, refundPayment } from "../../services/admin/payments.service";
 import type { AdminPayment, PaymentFilters, PaymentsPage } from "../../services/admin/payments.service";
@@ -28,6 +29,8 @@ function RefundDialog({ payment, onClose, onDone }: { payment: AdminPayment; onC
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Escape does nothing while the refund is being sent.
+  const dialogRef = useDialogKeys(() => { if (!saving) onClose(); });
 
   const submit = async () => {
     setSaving(true);
@@ -44,7 +47,7 @@ function RefundDialog({ payment, onClose, onDone }: { payment: AdminPayment; onC
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/50" onClick={saving ? undefined : onClose} />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3">
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Refund payment" className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3 focus:outline-none">
         <h2 className="text-lg font-bold text-gray-900">Refund {payment.invoiceNumber}</h2>
         <p className="text-sm text-gray-700">
           Refund <strong>{money(payment.amount)}</strong> to {payment.customer?.email} via{" "}

@@ -22,6 +22,7 @@ import {
   updateSubscriptionStatus,
 } from "../../services/admin/subscriptions.service";
 import { getErrorMessage } from "../../utils/errors";
+import Notice, { type NoticeState } from "../../components/Notice";
 
 interface BackendSubscription {
   _id: string;
@@ -68,6 +69,7 @@ const formatDate = (date?: string | null) => {
 
 export default function Subscriptions() {
   const [search, setSearch] = useState("");
+  const [notice, setNotice] = useState<NoticeState>(null);
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [loading, setLoading] = useState(true);
@@ -165,7 +167,7 @@ export default function Subscriptions() {
         ),
       );
     } catch (err: any) {
-      alert(getErrorMessage(err, "Failed to update subscription"));
+      setNotice({ type: "error", text: getErrorMessage(err, "The subscription could not be updated. Please try again.") });
     }
   };
 
@@ -219,6 +221,7 @@ export default function Subscriptions() {
   return (
     <>
       <div className="w-full min-h-screen bg-slate-50">
+        <Notice notice={notice} onDismiss={() => setNotice(null)} className="mb-4" />
         {/* Header */}
         <div className="mb-5">
           <h1 className="text-lg sm:text-xl lg:text-2xl font-bold text-slate-900">

@@ -1,4 +1,4 @@
-const { logger } = require("../utils/logger");
+const { logger, redactUrl } = require("../utils/logger");
 
 // Unknown /api routes get a JSON 404 instead of Express's HTML page.
 const notFound = (req, res) => {
@@ -35,7 +35,7 @@ const errorHandler = (err, req, res, next) => {
   }
 
   if (status >= 500) {
-    logger.error(`${req.method} ${req.originalUrl} failed: ${err.stack || err.message}`);
+    logger.error(`${req.method} ${redactUrl(req.originalUrl)} failed: ${err.stack || err.message}`);
   }
 
   res.status(status).json({ success: false, message: message || "Request failed" });

@@ -35,6 +35,11 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    // Raised to end every session of this account (see utils/sessions.js).
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
 
     // 🔥 separate from isActive: false until the signup OTP is confirmed.
     // Accounts created through the normal flow are verified immediately;

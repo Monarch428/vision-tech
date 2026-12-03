@@ -90,7 +90,7 @@ test('a Stripe refund refunds at Stripe, records it and moves the customer to Fr
 test('a PayPal refund uses the capture refund API', async () => {
   const payment = await pay('paypal', 'CAP_D');
   assert.equal((await refund(payment._id)).status, 200);
-  assert.deepEqual(calls, [['paypal', '/v2/payments/captures/CAP_D/refund?']]);
+  assert.deepEqual(calls, [['paypal', '/v2/payments/captures/CAP_D/refund']]);
   assert.equal((await Payment.findById(payment._id).lean()).refundReference, 'PAYPAL-REFUND-1');
 });
 

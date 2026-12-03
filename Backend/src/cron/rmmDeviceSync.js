@@ -8,6 +8,11 @@ const { getDeviceLimit, describeLimit } = require('../utils/planLimits');
 const notifyStaff = require('../utils/notifyStaff');
 const systemLogger = require('../utils/systemLogger');
 const { evaluateDeviceAlerts, resolveAlertsForRemovedDevices, notifyNewAlerts } = require('../utils/rmmAlerts');
+const { runExclusive, jobState } = require('../utils/jobLock');
+
+// One server instance syncs at a time; a sync that died is retried after this long.
+const SYNC_JOB = 'rmm-device-sync';
+const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
 
 // Read-only towards Tactical RMM. Every run (2 min): mirrors our Client's
 // agents into RmmDevice, refreshes metrics + check results for devices older
@@ -133,8 +138,32 @@ const syncRmmDevices = ({ force = false } = {}) => {
   return currentRun;
 };
 
+// With several server instances only one does the work (so devices are synced
+// and alert emails sent once). The others take the result from the shared job
+// record, so their pages still report the real time of the last sync.
 const runSync = async () => {
   try {
+    const { ran } = await runExclusive(SYNC_JOB, SYNC_TIMEOUT_MS, syncOnce);
+    if (!ran) {
+      const shared = await jobState(SYNC_JOB);
+      if (shared?.lastSuccessAt && (!syncState.lastSuccessAt || shared.lastSuccessAt > syncState.lastSuccessAt)) {
+        syncState.lastSuccessAt = shared.lastSuccessAt;
+        syncState.lastError = null;
+      }
+    }
+  } catch (error) {
+    syncState.consecutiveFailures += 1;
+    syncState.lastError = error.message;
+    const backoff = Math.min(2 * 60 * 1000 * 2 ** syncState.consecutiveFailures, MAX_BACKOFF_MS);
+    syncState.nextAttemptAt = Date.now() + backoff;
+    await systemLogger({
+      type: 'error', action: 'RMM_DEVICE_SYNC_ERROR', module: 'rmm',
+      details: `${error.message} (failure ${syncState.consecutiveFailures}; next attempt in ${Math.round(backoff / 60000)} min)`,
+    });
+  }
+};
+
+const syncOnce = async () => {
     const clientId = getRmmClientId();
     const [sites, agents] = await Promise.all([
       tacticalService.listSites(clientId),
@@ -207,16 +236,6 @@ const runSync = async () => {
     for (const user of users) {
       await enforceDeviceLimit(user);
     }
-  } catch (error) {
-    syncState.consecutiveFailures += 1;
-    syncState.lastError = error.message;
-    const backoff = Math.min(2 * 60 * 1000 * 2 ** syncState.consecutiveFailures, MAX_BACKOFF_MS);
-    syncState.nextAttemptAt = Date.now() + backoff;
-    await systemLogger({
-      type: 'error', action: 'RMM_DEVICE_SYNC_ERROR', module: 'rmm',
-      details: `${error.message} (failure ${syncState.consecutiveFailures}; next attempt in ${Math.round(backoff / 60000)} min)`,
-    });
-  }
 };
 
 // The Client ID is read on every run, so setting it in System Configuration

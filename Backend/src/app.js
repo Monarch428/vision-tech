@@ -1,6 +1,8 @@
 const express = require('express');
 const cors = require('cors');
-const { logger } = require("./utils/logger");
+const mongoose = require('mongoose');
+const { jobStatus } = require('./utils/jobLock');
+const { logger, redactUrl } = require("./utils/logger");
 const { protect, authorize, STAFF_ROLES } = require("./middleware/auth.middleware");
 const { notFound, errorHandler } = require("./middleware/error.middleware");
 require("dotenv").config();
@@ -101,13 +103,39 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     const user = req.user?.email || "guest";
     logger.info(
-      `[${user}] ${req.method} ${req.originalUrl} | Status: ${res.statusCode} | IP: ${req.ip} | Duration: ${duration}ms`
+      `[${user}] ${req.method} ${redactUrl(req.originalUrl)} | Status: ${res.statusCode} | IP: ${req.ip} | Duration: ${duration}ms`
     );
   });
   next();
 });
 
+// Deployment health check (load balancer / process manager): 200 only when
+// this instance can reach the database. No customer data, so no login.
+app.get("/api/health", (req, res) => {
+  const database = mongoose.connection.readyState === 1;
+  res.set("Cache-Control", "no-store").status(database ? 200 : 503).json({
+    status: database ? "ok" : "unavailable",
+    database: database ? "connected" : "disconnected",
+    uptimeSeconds: Math.round(process.uptime()),
+  });
+});
+
+// Background job state for staff: last success/error, and runs that had to be recovered.
+app.get("/api/health/jobs", protect, authorize(...STAFF_ROLES), async (req, res) => {
+  try {
+    res.set("Cache-Control", "private, no-store").json({ jobs: await jobStatus() });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to read job status", error: error.message });
+  }
+});
+
 // ✅ System logs routes
+// Staff-only records: never stored by browsers, proxies or CDNs.
+app.use("/api/system-logs", (req, res, next) => {
+  res.set({ "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache" });
+  next();
+});
+
 app.get("/api/system-logs", protect, authorize(...STAFF_ROLES), async (req, res) => {
   try {
     const { page = 1, limit = 10, type = "all", search = "" } = req.query;

@@ -2,7 +2,7 @@ const Payment = require('../models/subscription/Payment');
 const Plan = require('../models/subscription/Plan');
 const Subscription = require('../models/subscription/Subscription');
 const { activatePlan } = require('./planActivation');
-const { claim, release } = require('./paymentClaims');
+const { claim, complete, release, FULFILMENT_RECOVERY_MS } = require('./paymentClaims');
 const { sendReceipt } = require('./paymentNotifications');
 const systemLogger = require('./systemLogger');
 const { markOnboardingPaid } = require('./onboarding');
@@ -34,7 +34,7 @@ const fulfilPaypalCapture = async (capture, { expectedUserId } = {}) => {
   const { plan, paid } = await verifyAmount(planName, capture.amount);
 
   const key = `paypal:${capture.id}`;
-  if (!(await claim(key, userId))) return { alreadyProcessed: true, userId };
+  if (!(await claim(key, userId, { recoverAfterMs: FULFILMENT_RECOVERY_MS }))) return { alreadyProcessed: true, userId };
 
   try {
     const pending = await Payment.findOne({ transactionId: capture.id, status: 'pending' }).select('_id').lean();
@@ -49,6 +49,7 @@ const fulfilPaypalCapture = async (capture, { expectedUserId } = {}) => {
     });
     sendReceipt(payment);
     await markOnboardingPaid(userId, plan);
+    await complete(key);
     return { alreadyProcessed: false, userId, subscription, payment };
   } catch (error) {
     await release(key);

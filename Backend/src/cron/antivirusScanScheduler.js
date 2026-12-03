@@ -5,6 +5,8 @@ const Antivirus = require("../models/antivirus/AntivirusSchedule");
 const bitdefender = require("../services/bitdefender.service");
 const sendEmail = require("../utils/sendEmail");
 const systemLogger = require("../utils/systemLogger");
+const { userOwnsEndpoint } = require("../utils/deviceOwnership");
+const { runExclusive } = require("../utils/jobLock");
 
 function getScheduledDateTime(preferredDate, preferredTime) {
   if (!preferredDate || !preferredTime) {
@@ -31,10 +33,7 @@ function getScheduledDateTime(preferredDate, preferredTime) {
   return date;
 }
 
-const startAntivirusScanScheduler = () => {
-  console.log("[Antivirus Cron] Scheduler started");
-
-  cron.schedule("* * * * *", async () => {
+const runDueAntivirusScans = async () => {
     const now = new Date();
 
     console.log(
@@ -86,6 +85,25 @@ const startAntivirusScanScheduler = () => {
               "No endpointId saved for scheduled antivirus scan"
             );
           }
+
+          // Ownership is checked again when the scan runs: the booking may
+          // predate these checks, or the device may have changed hands since.
+          const owner = sched.user && sched.user.isActive !== false
+            ? { id: String(sched.user._id), role: sched.user.role }
+            : null;
+          if (!owner || !(await userOwnsEndpoint(owner, sched.endpointId))) {
+            throw new Error(
+              "The device for this scheduled scan does not belong to the account that booked it"
+            );
+          }
+
+          // Claim the booking before calling GravityZone, so a second server
+          // instance (or an overlapping run) cannot start the same scan twice.
+          const claimed = await Antivirus.updateOne(
+            { _id: sched._id, status: "scheduled" },
+            { $set: { status: "triggered", scanTriggeredAt: new Date() } }
+          );
+          if (!claimed.modifiedCount) continue;
 
           console.log(
             `[Antivirus Cron] Triggering GravityZone scan for endpoint ${sched.endpointId}`
@@ -176,7 +194,16 @@ const startAntivirusScanScheduler = () => {
         error
       );
     }
-  });
+};
+
+const startAntivirusScanScheduler = () => {
+  console.log("[Antivirus Cron] Scheduler started");
+  cron.schedule("* * * * *", () =>
+    runExclusive("antivirus-scans", 5 * 60 * 1000, runDueAntivirusScans).catch((error) =>
+      console.error("[Antivirus Cron] Cron error:", error)
+    )
+  );
 };
 
 module.exports = startAntivirusScanScheduler;
+module.exports.runDueAntivirusScans = runDueAntivirusScans;

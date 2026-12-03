@@ -107,7 +107,7 @@ const faqItems = [
     {
         question: "How does subscription billing work?",
         answer:
-            "You're billed monthly or yearly through our secure billing portal. Upgrade, downgrade, or cancel at any time — changes apply at the start of your next billing cycle.",
+            "Plans are paid one month at a time by card or PayPal, and we never charge you automatically. We email a reminder before your plan ends and you renew from Billing in your account. If you don't renew, your plan stays active for a 7-day grace period before the account moves to the free tier.",
     },
     {
         question: "What is RMM and which plans include it?",

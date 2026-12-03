@@ -1,6 +1,6 @@
 const Plan = require('../../models/subscription/Plan');
 const Subscription = require('../../models/subscription/Subscription');
-const { claim, release } = require('../../utils/paymentClaims');
+const { claim, complete, release, FULFILMENT_RECOVERY_MS } = require('../../utils/paymentClaims');
 const { sendReceipt } = require('../../utils/paymentNotifications');
 const UserManagement = require('../../models/user-management/User');
 const { activatePlan } = require('../../utils/planActivation');
@@ -56,7 +56,7 @@ const fulfilCheckoutSession = async (session, { expectedUserId } = {}) => {
   const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
   const key = `stripe:${paymentIntentId || session.id}`;
 
-  if (!(await claim(key, userId))) {
+  if (!(await claim(key, userId, { recoverAfterMs: FULFILMENT_RECOVERY_MS }))) {
     return { alreadyProcessed: true, subscription: await currentSubscription(userId) };
   }
 
@@ -73,6 +73,7 @@ const fulfilCheckoutSession = async (session, { expectedUserId } = {}) => {
     });
     sendReceipt(payment); // best effort, not awaited
     await markOnboardingPaid(userId, plan);
+    await complete(key);
     return { alreadyProcessed: false, subscription: await currentSubscription(userId), payment };
   } catch (error) {
     await release(key); // let a retry (webhook or confirm) try again

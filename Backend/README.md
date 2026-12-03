@@ -114,6 +114,14 @@ without renewal becomes `expired` with a 7-day `graceUntil`; the customer is ema
 their plan until then, after which the account moves to Free and device limits are re-checked.
 Renewing the same plan early extends it from its current end date.
 
+## Access control and operational safety
+
+- **Sessions end on the server.** Every request re-reads the account's role, active state and session version (`src/middleware/auth.middleware.js`, `src/utils/sessions.js`). Logout (`POST /api/auth/logout`), deactivation, a role change and a password change or reset sign the account out everywhere at once. Only the Super Admin can create, change, deactivate or delete a Super Admin.
+- **Antivirus actions are tied to the customer's own devices.** A GravityZone endpoint counts as a customer's only when its name matches an RMM agent in their Site and no other customer's agent or second endpoint shares that name (`src/utils/deviceOwnership.js`). This is checked when a scan is booked and again when the scheduled job runs it; typed hostnames, IP matches and saved endpoint ids are not trusted on their own. Customers therefore need the RMM agent installed before Bitdefender can be linked.
+- **Log files are private.** Listings are sent `Cache-Control: private, no-store`, never include the storage URL, and files are downloaded through `GET /api/data-management/files/:publicId/download` (staff only). New uploads are stored as Cloudinary `authenticated` assets; files uploaded earlier keep their public URL until they are re-uploaded. One-time device setup tokens are removed from request logs.
+- **Payments recover after a failure.** Activating a plan is repeatable per gateway transaction (one extension, one invoice), and a fulfilment interrupted by a crash is resumed by the next webhook retry or customer return after 5 minutes (`src/utils/paymentClaims.js`). PayPal is called through its REST API directly (`src/utils/paypal.js`; the deprecated Checkout Server SDK is no longer used). Renewal is manual: customers are reminded by email and renew from Billing; nothing is charged automatically.
+- **Background jobs run once.** Scheduled scans, subscription jobs and backups take a database lock with a timeout (`src/utils/jobLock.js`); a run that died is picked up again and counted. `GET /api/health` is the deployment health check and `GET /api/health/jobs` (staff) shows each job's last success, error and recoveries. The RMM device sync uses the same lock; instances that did not run it read the last sync time from the shared job record.
+
 ## Sign-up and onboarding
 
 New customers pay before anything technical happens (`src/utils/onboarding.js`, frontend `/onboarding`):

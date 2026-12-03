@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   type LogFile,
   getLogFiles,
   uploadLogFile,
   deleteLogFile,
+  downloadLogFile,
 } from "../../services/admin/dataManagement.service";
-import { cacheFileList, cacheFileDownload, getCachedFileList, removeCachedFile, listCachedKeys } from "../../hooks/useCacheStorage";
 import Paper from "@mui/material/Paper";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -70,20 +70,6 @@ function UploadIcon({ active }: { active: boolean }) {
   );
 }
 
-// Badge shown on each file row when it's been pushed to cache
-function CachedBadge() {
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-medium bg-green-50 text-green-700 border border-green-200 whitespace-nowrap">
-      <svg className="w-3 h-3" viewBox="0 0 20 20" fill="currentColor">
-        <path fillRule="evenodd"
-          d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-          clipRule="evenodd" />
-      </svg>
-      Cached
-    </span>
-  );
-}
-
 export default function DataManagement() {
   const [files, setFiles] = useState<LogFile[]>([]);
   const [search, setSearch] = useState("");
@@ -91,10 +77,6 @@ export default function DataManagement() {
   const [uploading, setUploading] = useState<string[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  // Track which file public_ids have been pushed to Cache Storage
-  const [cachedIds, setCachedIds] = useState<Set<string>>(new Set());
-  // Track per-file caching in progress
-  const [cachingIds, setCachingIds] = useState<Set<string>>(new Set());
   // Pagination
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -108,35 +90,12 @@ export default function DataManagement() {
     container.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  // Load files on mount — hits Redis cache → DB via backend
-  // Falls back to Cache Storage if the API is unreachable
+  // Log files are staff-only records: they are always read from the server and
+  // never kept in the browser.
   useEffect(() => {
     getLogFiles()
-      .then(async (res: any) => {
-        const fetched: LogFile[] = Array.isArray(res.data?.data) ? res.data.data : [];
-        setFiles(fetched);
-        // Sync the full file list metadata into Cache Storage so it's
-        // available offline. Runs in background — doesn't block the UI.
-        await cacheFileList(fetched);
-        // Reflect which files are already cached as downloads
-        const cachedKeys = await listCachedKeys();
-        const alreadyCached = new Set(
-          fetched
-            .filter((f) => cachedKeys.includes(f.secure_url))
-            .map((f) => f.public_id)
-        );
-        setCachedIds(alreadyCached);
-      })
-      .catch(async () => {
-        // Network/API failure — serve from Cache Storage
-        const cached = await getCachedFileList().catch(() => []);
-        if (cached.length > 0) {
-          setFiles(cached as LogFile[]);
-          setCachedIds(new Set(cached.map((f: any) => f.public_id)));
-        } else {
-          setErrors(["Failed to load files and no cached data available."]);
-        }
-      })
+      .then((res: any) => setFiles(Array.isArray(res.data?.data) ? res.data.data : []))
+      .catch(() => setErrors(["Failed to load files. Please try again."]))
       .finally(() => setLoading(false));
   }, []);
 
@@ -145,24 +104,13 @@ export default function DataManagement() {
     setPage(0);
   }, [search]);
 
-  /** Push a single file's download into Cache Storage on demand */
-  const handleCacheFile = useCallback(
-    async (file: LogFile) => {
-      setCachingIds((prev) => new Set(prev).add(file.public_id));
-      const ok = await cacheFileDownload(file);
-      setCachingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(file.public_id);
-        return next;
-      });
-      if (ok) {
-        setCachedIds((prev) => new Set(prev).add(file.public_id));
-      } else {
-        setErrors([`Could not cache ${file.name}. The URL may not support CORS.`]);
-      }
-    },
-    [cacheFileDownload]
-  );
+  async function handleDownload(file: LogFile) {
+    try {
+      await downloadLogFile(file);
+    } catch {
+      setErrors([`Could not download ${file.name}. Please try again.`]);
+    }
+  }
 
   async function handleFiles(incoming: FileList | File[]) {
     const list = Array.from(incoming);
@@ -189,9 +137,6 @@ export default function DataManagement() {
     setFiles(next);
     setUploading([]);
     if (errs.length) setErrors(errs);
-
-    // Update the cached metadata list to include newly uploaded files
-    await cacheFileList(next).catch(() => undefined);
   }
 
   function handleDrop(e: React.DragEvent) {
@@ -209,14 +154,6 @@ export default function DataManagement() {
       await deleteLogFile(file.public_id);
       const next = files.filter((f) => f.public_id !== file.public_id);
       setFiles(next);
-      // Remove from Cache Storage and update metadata
-      await removeCachedFile(file.secure_url);
-      await cacheFileList(next);
-      setCachedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(file.public_id);
-        return next;
-      });
     } catch {
       setErrors([`Could not delete ${file.name}. Please try again.`]);
     }
@@ -232,44 +169,24 @@ export default function DataManagement() {
     page * rowsPerPage + rowsPerPage
   );
 
-  const TABLE_HEADERS = ["File", "Size", "Uploaded", "Status", "Actions"];
+  const TABLE_HEADERS = ["File", "Size", "Uploaded", "Actions"];
 
   // Shared action buttons for the desktop table (compact icon-only)
   const renderTableActions = (file: LogFile) => (
     <div className="flex items-center gap-1">
-      {!cachedIds.has(file.public_id) && (
-        <button
-          onClick={() => handleCacheFile(file)}
-          disabled={cachingIds.has(file.public_id)}
-          className="p-1.5 rounded-lg text-gray-400 hover:text-green-600 hover:bg-green-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          title="Cache for offline access"
-        >
-          {cachingIds.has(file.public_id) ? (
-            <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h5M20 20v-5h-5M4 9a9 9 0 0115-3M20 15a9 9 0 01-15 3" />
-            </svg>
-          ) : (
-            <svg className="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M5.5 16a3.5 3.5 0 01-.369-6.98 4 4 0 117.753-1.977A4.5 4.5 0 1113.5 16h-8z" />
-            </svg>
-          )}
-        </button>
-      )}
-
-      <a
-        href={file.secure_url}
-        download={file.name}
-        target="_blank"
-        rel="noopener noreferrer"
+      <button
+        onClick={() => handleDownload(file)}
         className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
         title="Download"
+        aria-label={`Download ${file.name}`}
       >
         <DownloadIcon />
-      </a>
+      </button>
       <button
         onClick={() => handleDelete(file)}
         className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
         title="Delete"
+        aria-label={`Delete ${file.name}`}
       >
         <TrashIcon />
       </button>
@@ -400,7 +317,7 @@ export default function DataManagement() {
               <>
                 {paginatedFiltered.map((file) => (
                   <div key={file.public_id} className="p-4 space-y-3">
-                    {/* Top row: icon + name + cached badge */}
+                    {/* Top row: icon + name */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-start gap-3 min-w-0">
                         <div className="flex-shrink-0 w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center mt-0.5">
@@ -410,11 +327,6 @@ export default function DataManagement() {
                           {file.name}
                         </p>
                       </div>
-                      {cachedIds.has(file.public_id) && (
-                        <div className="flex-shrink-0">
-                          <CachedBadge />
-                        </div>
-                      )}
                     </div>
 
                     {/* Detail grid */}
@@ -431,33 +343,12 @@ export default function DataManagement() {
 
                     {/* Actions */}
                     <div className="flex items-center gap-2 flex-wrap pl-12">
-                      {!cachedIds.has(file.public_id) && (
-                        <button
-                          onClick={() => handleCacheFile(file)}
-                          disabled={cachingIds.has(file.public_id)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg text-gray-600 hover:bg-green-50 hover:text-green-600 hover:border-green-200 transition-all disabled:opacity-40"
-                        >
-                          {cachingIds.has(file.public_id) ? (
-                            <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h5M20 20v-5h-5M4 9a9 9 0 0115-3M20 15a9 9 0 01-15 3" />
-                            </svg>
-                          ) : (
-                            <svg className="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor">
-                              <path d="M5.5 16a3.5 3.5 0 01-.369-6.98 4 4 0 117.753-1.977A4.5 4.5 0 1113.5 16h-8z" />
-                            </svg>
-                          )}
-                          Cache
-                        </button>
-                      )}
-                      <a
-                        href={file.secure_url}
-                        download={file.name}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        onClick={() => handleDownload(file)}
                         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg text-gray-600 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition-all"
                       >
                         <DownloadIcon /> Download
-                      </a>
+                      </button>
                       <button
                         onClick={() => handleDelete(file)}
                         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg text-gray-600 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition-all"
@@ -545,7 +436,7 @@ export default function DataManagement() {
                       {paginatedFiltered.length === 0 ? (
                         <TableRow>
                           <TableCell
-                            colSpan={5}
+                            colSpan={4}
                             align="center"
                             sx={{ py: 8, border: "none", fontFamily: "inherit" }}
                           >
@@ -590,13 +481,6 @@ export default function DataManagement() {
                               <span className="text-gray-500 text-xs whitespace-nowrap">
                                 {formatDate(file.created_at)}
                               </span>
-                            </TableCell>
-                            <TableCell>
-                              {cachedIds.has(file.public_id) ? (
-                                <CachedBadge />
-                              ) : (
-                                <span className="text-gray-300 text-xs">—</span>
-                              )}
                             </TableCell>
                             <TableCell>
                               {renderTableActions(file)}

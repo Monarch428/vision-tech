@@ -405,7 +405,7 @@ export default function Dashboard() {
               ),
             },
             {
-              label: "Next Billing",
+              label: "Renew By",
               value: subLoading
                 ? "—"
                 : isCancelled

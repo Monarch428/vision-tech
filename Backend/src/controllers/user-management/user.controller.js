@@ -9,6 +9,10 @@ const { formatLastLogin } = require('../../utils/timeFormatter');
 const sendEmail = require('../../utils/sendEmail');
 const systemLogger = require('../../utils/systemLogger');
 const { provisionUserSite } = require('../../utils/rmmTenancy');
+const { signToken, revokeSessions } = require('../../utils/sessions');
+
+// Only the Super Admin may create, change, deactivate or delete a Super Admin.
+const SUPER_ADMIN_ONLY = 'Only the Super Admin can manage a Super Admin account';
 
 // The "new user" email to admins is a courtesy: if it can't be sent (e.g. SMTP
 // not set up), log it and carry on rather than failing the account creation.
@@ -25,6 +29,10 @@ const createUser = async (req, res) => {
     const { name, email, password, role, status, avatar } = req.body;
 
     const existingUser = await User.findOne({ email });
+
+    if (role === 'superadmin' && req.user.role !== 'superadmin') {
+      return res.status(403).json({ success: false, message: SUPER_ADMIN_ONLY });
+    }
 
     if (role === 'superadmin') {
       const existingSUpport = await User.findOne({ role: 'superadmin' });
@@ -273,6 +281,10 @@ const updateUser = async (req, res) => {
       });
     }
 
+    if (existingUser.role === 'superadmin' && req.user.role !== 'superadmin') {
+      return res.status(403).json({ success: false, message: SUPER_ADMIN_ONLY });
+    }
+
     if (password && isSelf) {
       if (!currentPassword) {
         return res.status(400).json({ success: false, message: 'Current password is required' });
@@ -399,10 +411,22 @@ const updateUser = async (req, res) => {
       }
     ).select('-password');
 
+    // A new password, a different role or a deactivation ends the account's
+    // existing sessions straight away. Someone changing their own password
+    // gets a fresh token so only their other sessions are signed out.
+    const roleChanged = updateData.role !== undefined && updateData.role !== existingUser.role;
+    const deactivated = updateData.isActive === false && existingUser.isActive !== false;
+    let token;
+    if (password || roleChanged || deactivated) {
+      await revokeSessions(user._id);
+      if (isSelf && user.isActive !== false) token = await signToken(user._id);
+    }
+
     res.status(200).json({
       success: true,
       message: 'User updated successfully',
       data: user,
+      ...(token ? { token } : {}),
     });
   } catch (error) {
     res.status(500).json({
@@ -427,6 +451,10 @@ const deleteUser = async (req, res) => {
       });
     }
 
+    if (user.role === 'superadmin' && req.user.role !== 'superadmin') {
+      return res.status(403).json({ success: false, message: SUPER_ADMIN_ONLY });
+    }
+
     //if actions -> permanant delete
 
     if (action === 'delete') {
@@ -443,6 +471,7 @@ const deleteUser = async (req, res) => {
     if (user.isActive) {
       user.deletedAt = new Date();
       user.isActive = false;
+      user.tokenVersion = (user.tokenVersion || 0) + 1; // signs the account out now
 
       if (user.sub_id) {
         await Sub.findOneAndUpdate(

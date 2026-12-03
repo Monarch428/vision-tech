@@ -6,6 +6,7 @@ const staffOnly = authorize(...STAFF_ROLES);
 const {
   uploadLogFile,
   getLogFiles,
+  downloadLogFile,
   deleteLogFile,
 } = require("../../controllers/data-management/dataManagement.controller");
 
@@ -30,6 +31,7 @@ const upload = multer({
 
 router.post("/upload", protect, staffOnly, upload.single("file"), uploadLogFile);
 router.get("/files", protect, staffOnly, getLogFiles);
+router.get("/files/:publicId/download", protect, staffOnly, downloadLogFile);
 router.delete("/files/:publicId", protect, staffOnly, deleteLogFile);
 
 module.exports = router;

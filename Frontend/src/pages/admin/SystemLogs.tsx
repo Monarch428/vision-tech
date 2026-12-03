@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useDialogKeys } from "../../hooks/useDialogKeys";
 import {
   Search, CheckCircle, AlertCircle, AlertTriangle, Info,
   Activity, Download, ChevronDown, X, User, Calendar, FileText,
@@ -57,6 +58,7 @@ const formatTimestamp = (d: string) => {
 };
 
 function ViewLogModal({ log, onClose }: { log: SystemLog; onClose: () => void }) {
+  const dialogRef = useDialogKeys(onClose);
   return (
     <div
       className="fixed inset-0 flex items-center justify-center px-4"
@@ -64,7 +66,8 @@ function ViewLogModal({ log, onClose }: { log: SystemLog; onClose: () => void })
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 relative"
+        ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Log entry"
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 relative focus:outline-none"
         style={{ maxHeight: "90vh", overflowY: "auto" }}
         onMouseDown={(e) => e.stopPropagation()}
       >

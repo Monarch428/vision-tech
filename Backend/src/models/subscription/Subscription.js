@@ -51,6 +51,13 @@ const subscriptionSchema = new mongoose.Schema(
       default: null,
     },
     
+    // Gateway transaction that last extended this subscription, so applying
+    // the same payment again (a retry after a failure) cannot add another month.
+    lastTransactionId: {
+      type: String,
+      default: null,
+    },
+
     renewalReminderSent: {
       type: Boolean,
       default: false

@@ -6,6 +6,8 @@ import {
 } from "../../services/admin/userManagement.service";
 import { jwtDecode } from "jwt-decode";
 import DeviceIdentityAssistant from "../../components/DeviceIdentityAssistant";
+import Notice, { type NoticeState } from "../../components/Notice";
+import { getErrorMessage } from "../../utils/errors";
 
 export default function Profile() {
 
@@ -36,6 +38,8 @@ export default function Profile() {
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const fail = (text: string) => setNotice({ type: "error", text });
 
   useEffect(() => {
     loadUser();
@@ -121,7 +125,7 @@ const deviceLimit = getDeviceLimit();
   }
 
   if (deviceNames.length >= deviceLimit) {
-    alert(
+    fail(
       user.plan === "enterprise"
         ? "Unable to add device."
         : `Your ${user.plan} plan allows maximum ${deviceLimit} device${
@@ -163,7 +167,7 @@ const deviceLimit = getDeviceLimit();
   }
 
   if (serialNumbers.length >= deviceLimit) {
-    alert(
+    fail(
       user.plan === "enterprise"
         ? "Unable to add serial number."
         : `Your ${user.plan} plan allows maximum ${deviceLimit} device${
@@ -223,17 +227,18 @@ const deviceLimit = getDeviceLimit();
   };
 
   const handleSubmit = async () => {
+  setNotice(null);
   const wantsPasswordChange =
     form.currentPassword || form.newPassword || form.confirmPassword;
 
   if (wantsPasswordChange) {
     if (!form.currentPassword || !form.newPassword || !form.confirmPassword) {
-      alert("Please fill all password fields.");
+      fail("Please fill all password fields.");
       return;
     }
 
     if (form.newPassword !== form.confirmPassword) {
-      alert("Passwords do not match.");
+      fail("Passwords do not match.");
       return;
     }
   }
@@ -250,7 +255,7 @@ const deviceLimit = getDeviceLimit();
     : serialNumbers;
 
     if (finalDeviceNames.length > deviceLimit) {
-  alert(
+  fail(
     `Your ${user.plan} plan allows maximum ${deviceLimit} device${
       deviceLimit > 1 ? "s" : ""
     }.`
@@ -259,7 +264,7 @@ const deviceLimit = getDeviceLimit();
 }
 
 if (finalSerialNumbers.length > deviceLimit) {
-  alert(
+  fail(
     `Your ${user.plan} plan allows maximum ${deviceLimit} device${
       deviceLimit > 1 ? "s" : ""
     }.`
@@ -268,20 +273,11 @@ if (finalSerialNumbers.length > deviceLimit) {
 }
 
 if (finalDeviceNames.length !== finalSerialNumbers.length) {
-  alert("Each device must have a corresponding serial number.");
+  fail("Each device must have a corresponding serial number.");
   return;
 }
 
-  // REQUIRED VALIDATION
-  if (finalDeviceNames.length === 0) {
-    alert("Please add at least one device name.");
-    return;
-  }
-
-  if (finalSerialNumbers.length === 0) {
-    alert("Please add at least one serial number.");
-    return;
-  }
+  // Device details are optional: devices are linked by installing the agent.
 
   try {
     setLoading(true);
@@ -298,18 +294,23 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
       payload.password = form.newPassword;
     }
 
-    await updateUser(user.id, payload);
+    const response = await updateUser(user.id, payload);
+    // Changing the password signs out every other session; this one continues
+    // with the fresh token the server returns.
+    const freshToken = (response as any)?.data?.token;
+    if (freshToken) localStorage.setItem("token", freshToken);
 
     setDeviceNames(finalDeviceNames);
     setDeviceNameInput("");
     setSerialNumbers(finalSerialNumbers);
     setSerialNumberInput("");
 
-    alert(
-      wantsPasswordChange
-        ? "Profile updated and password changed."
-        : "Profile updated."
-    );
+    setNotice({
+      type: "success",
+      text: wantsPasswordChange
+        ? "Profile updated and password changed. Your other devices have been signed out."
+        : "Profile updated.",
+    });
 
     setForm({
       currentPassword: "",
@@ -318,7 +319,7 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
     });
   } catch (err) {
     console.error(err);
-    alert("Unable to update profile.");
+    fail(getErrorMessage(err, "We couldn't update your profile. Please try again."));
   } finally {
     setLoading(false);
   }
@@ -365,7 +366,7 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
         <div className="mb-5">
           <div className="flex items-center justify-between mb-2">
             <label className="font-semibold">
-  Device Names <span className="text-red-500">*</span>
+  Device Names
 </label>
             <button
               type="button"
@@ -473,7 +474,7 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
         <div className="mb-5">
           <div className="flex items-center justify-between mb-2">
            <label className="font-semibold">
-  Serial Numbers <span className="text-red-500">*</span>
+  Serial Numbers
 </label>
             <button
               type="button"
@@ -598,6 +599,7 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
               type="button"
               className="absolute right-3 top-3"
               onClick={() => setShowCurrent(!showCurrent)}
+              aria-label={showCurrent ? "Hide current password" : "Show current password"}
             >
               {showCurrent ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
@@ -620,6 +622,7 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
               type="button"
               className="absolute right-3 top-3"
               onClick={() => setShowNew(!showNew)}
+              aria-label={showNew ? "Hide new password" : "Show new password"}
             >
               {showNew ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
@@ -642,11 +645,14 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
               type="button"
               className="absolute right-3 top-3"
               onClick={() => setShowConfirm(!showConfirm)}
+              aria-label={showConfirm ? "Hide confirmation password" : "Show confirmation password"}
             >
               {showConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
         </div>
+
+        <Notice notice={notice} onDismiss={() => setNotice(null)} className="mb-4" />
 
         <button
           onClick={handleSubmit}
