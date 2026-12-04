@@ -96,8 +96,10 @@ const createCheckoutSession = async (req, res) => {
     }
     const { plan, computers, total } = purchase;
 
-    // FRONTEND_URL in production; otherwise the (CORS-allowlisted) origin of this request.
-    const appUrl = (process.env.FRONTEND_URL || req.get('origin') || '').replace(/\/$/, '');
+    // Send the customer back to the site they are paying from: the request's
+    // origin, which CORS has already checked against the allowed list.
+    // FRONTEND_URL is the fallback for requests without one.
+    const appUrl = (req.get('origin') || process.env.FRONTEND_URL || '').replace(/\/$/, '');
     if (!appUrl) return res.status(500).json({ message: 'FRONTEND_URL is not configured' });
 
     // New customers pay from the onboarding page and return to it.
@@ -132,7 +134,7 @@ const createCheckoutSession = async (req, res) => {
       type: 'error', action: 'STRIPE_CHECKOUT_ERROR', user: req.user?._id, userEmail: req.user?.email,
       details: error.message, module: 'payments', ipAddress: req.ip,
     });
-    res.status(error.status || 500).json({ message: 'Could not start card payment', error: error.message });
+    res.status(error.status || 500).json({ message: `Could not start card payment: ${error.message}`, error: error.message });
   }
 };
 
@@ -149,7 +151,14 @@ const confirmCheckoutSession = async (req, res) => {
     const result = await fulfilCheckoutSession(session, { expectedUserId: req.user.id, test });
     res.json({ success: true, ...result });
   } catch (error) {
-    res.status(error.status || error.statusCode || 500).json({ message: error.message });
+    // Stripe's own status is not passed on as ours: its 401 (a rejected API key)
+    // would look like an expired login and sign the customer out.
+    const status = error.status || (error.statusCode === 404 ? 404 : error.statusCode ? 502 : 500);
+    await systemLogger({
+      type: 'error', action: 'STRIPE_CONFIRM_ERROR', user: req.user?._id, userEmail: req.user?.email,
+      details: error.message, module: 'payments', ipAddress: req.ip,
+    });
+    res.status(status).json({ message: error.message });
   }
 };
 

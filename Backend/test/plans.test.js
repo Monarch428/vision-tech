@@ -134,3 +134,27 @@ test('a test-mode payment cannot activate an ordinary account', async () => {
   assert.equal(isTestAccount('user@test.local'), false);
   process.env.STRIPE_TEST_SECRET_KEY = key;
 });
+
+test('payment pages get the PayPal client id from the server', async () => {
+  const res = await t.request('GET', '/payments/config');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { paypalClientId: process.env.PAYPAL_CLIENT_ID || null, cardEnabled: true });
+  // Nothing else (no secret) is in the response: deepEqual above lists every field.
+});
+
+test('card checkout returns to the site the customer is on, and a Stripe key error does not sign them out', async () => {
+  const res = await fetch(`${t.baseUrl}/payments/stripe/checkout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t.tokens.admin}`, Origin: process.env.FRONTEND_URL },
+    body: JSON.stringify({ planName: 'home-starter' }),
+  });
+  assert.equal(res.status, 200);
+  assert.ok(live.created[0].success_url.startsWith(`${process.env.FRONTEND_URL}/user/billingsubscriptions?stripe_session=`));
+
+  // Stripe rejecting the API key (401) must not reach the browser as 401.
+  const retrieve = getStripe().checkout.sessions.retrieve;
+  getStripe().checkout.sessions.retrieve = async () => { throw Object.assign(new Error('Invalid API Key provided'), { statusCode: 401 }); };
+  const confirm = await as(t.tokens.admin)('POST', '/payments/stripe/confirm', { sessionId: 'cs_any' });
+  getStripe().checkout.sessions.retrieve = retrieve;
+  assert.equal(confirm.status, 502);
+});

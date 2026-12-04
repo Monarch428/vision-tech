@@ -176,6 +176,13 @@ export const confirmStripePayment = async (sessionId: string) => {
   return response.data as { success: boolean; alreadyProcessed: boolean; subscription: unknown; payment?: { invoiceNumber?: string; amount: number } };
 };
 
+// Which payment methods the server can take, and the PayPal client id its
+// buttons must be loaded with (always the same PayPal app as the server's).
+export const getPaymentConfig = async (): Promise<{ paypalClientId: string | null; cardEnabled: boolean }> => {
+  const response = await API.get("/payments/config");
+  return response.data;
+};
+
 // Public price list from the server (the only source of truth for prices).
 export const getPlans = async (): Promise<Plan[]> => {
   const response = await API.get("/plans");

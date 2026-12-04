@@ -65,8 +65,8 @@ from `.env` are copied in once; after that `.env` is not read for them.
 Installer links are generated server-side for the caller's Site and expire after 1 hour.
 
 **Device registry and limits.** `src/cron/rmmDeviceSync.js` mirrors our Client's agents into
-`RmmDevice` every 5 minutes (read-only towards Tactical RMM). Plan limits live in
-`src/utils/planLimits.js` (Free 1, Pro 5, Enterprise unlimited). Customers at their limit
+`RmmDevice` every 5 minutes (read-only towards Tactical RMM). An account's device limit is the
+number of computers its plan was bought for (`src/utils/planLimits.js`; Free is 1). Customers at their limit
 can't create installers; devices beyond the limit (newest first) are flagged `overLimit` and
 staff are emailed once. Nothing is uninstalled automatically.
 
@@ -126,8 +126,8 @@ Renewing the same plan early extends it from its current end date.
 
 New customers pay before anything technical happens (`src/utils/onboarding.js`, frontend `/onboarding`):
 
-1. **Register** (`POST /api/auth/register`, `source: "usercreated"`): name, email, password and a paid
-   `planName`. No device details. The emailed code signs them in.
+1. **Register** (`POST /api/auth/register`, `source: "usercreated"`): name, email, password, a paid
+   `planName` and the number of `computers`. No device details. The emailed code signs them in.
 2. **Payment**: Stripe or PayPal as below. The first verified payment sets `onboarding.paidAt` and sends
    a welcome email (in addition to the receipt). Until then `POST /api/devices/generate-installer` and
    `GET /api/self-help/bitdefender/download-link` answer `402 PAYMENT_REQUIRED`. The customer can still
@@ -154,7 +154,27 @@ by asking Stripe for the Checkout Session when the customer returns
 (`POST /api/payments/stripe/webhook`). A `PaymentClaim` with a unique key per gateway payment
 makes fulfilment idempotent when both arrive.
 
-Prices live only in the `Plan` collection; the Billing page reads them from `GET /api/plans`.
+**Plans and prices.** The price list is `PLAN_CATALOGUE` in `src/utils/plans.js`. It is written to
+the `Plan` collection every time the server starts, and every page reads it from `GET /api/plans`,
+so changing a price there and restarting updates it everywhere. Prices are per computer per month:
+
+| | Computers | Each |
+|---|---|---|
+| Home: Starter / Duo / Family | 1 / 2 / 3–5 | $45 / $40 / $30 |
+| Business: Solo / Team / Office | 1 / 2–5 / 6–10 | $85 / $75 / $65 |
+| Business Custom | 11+ | quoted individually; not sold online |
+
+A purchase names Home or Business and a number of computers; the server picks the tier and charges
+price × computers. Support time is 1 hour a month for Home and 2 hours per computer per month,
+pooled, for Business, counted per monthly period (no roll-over). The older `pro` and `enterprise`
+plans can no longer be bought; accounts still on them keep their old limits.
+
+**Test accounts.** Emails listed in `TEST_ACCOUNT_EMAILS` pay by card through Stripe's test mode
+(`STRIPE_TEST_SECRET_KEY`), in production too. Stripe's test cards work there (4242 4242 4242 4242,
+any future expiry, any CVC) and no money moves. Their payments are marked `isTest`, shown as "Test"
+to staff and left out of revenue totals. Everyone else always pays through the live key, and a
+test-mode payment cannot activate an account that is not on the list. PayPal is not affected: a
+test account paying with PayPal pays for real.
 Each payment emails the customer a receipt (best effort; needs SMTP).
 
 **Staff (Admin → Payments, `GET /api/payments/admin`)** see every payment from both gateways

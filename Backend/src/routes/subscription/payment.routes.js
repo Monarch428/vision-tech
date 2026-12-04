@@ -18,6 +18,16 @@ const { protect, authorize, STAFF_ROLES } = require('../../middleware/auth.middl
 
 const staffOnly = authorize(...STAFF_ROLES);
 
+// Public: what the payment pages need to load the gateways. The PayPal client
+// id is public by design; serving it from here keeps the buttons on the same
+// PayPal app as the server's secret, with nothing to set when building the site.
+router.get('/config', (req, res) => {
+  res.json({
+    paypalClientId: process.env.PAYPAL_CLIENT_ID || null,
+    cardEnabled: Boolean(process.env.STRIPE_SECRET_KEY),
+  });
+});
+
 // User routes (ownership is checked in the controllers)
 router.get('/my', protect, getMyPayments);
 router.get('/:id/invoice', protect, downloadInvoicePdf);

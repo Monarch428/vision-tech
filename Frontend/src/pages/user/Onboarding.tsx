@@ -7,6 +7,8 @@ import { getErrorMessage } from "../../utils/errors";
 import { BOOK_A_CALL_URL } from "../../utils/links";
 import { capturePaypalOrder, confirmStripePayment, createPaypalOrder, createStripeCheckout, getPlans } from "../../services/user/billingSub.service";
 import PlanPicker from "../../components/PlanPicker";
+import PayPalLoadStatus from "../../components/PayPalLoadStatus";
+import { usePaypalClientId } from "../../hooks/usePaypalClientId";
 import { choiceFromQuery, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
 import { generateInstaller } from "../../services/user/rmm.service";
 import { getBitdefenderDownloadLink } from "../../services/user/selfhelp.service";
@@ -19,7 +21,6 @@ import { bitdefenderPlatform, detectInstaller, download, platformName, type Plat
 
 
 const STAGES = ["Account", "Payment", "Installation method", "Setup"];
-const PAYPAL_CLIENT_ID = import.meta.env.VITE_PAYPAL_CLIENT_ID;
 
 const primaryBtn = "rounded-xl bg-green-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-green-600 disabled:cursor-not-allowed disabled:opacity-60";
 const secondaryBtn = "rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-60";
@@ -56,6 +57,7 @@ export default function Onboarding() {
   const [state, setState] = useState<OnboardingState | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [choice, setChoice] = useState<PlanChoice>({ category: "home", computers: 1 });
+  const paypalClientId = usePaypalClientId();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -218,10 +220,11 @@ export default function Onboarding() {
                 <button onClick={payByCard} disabled={!!busy} className={`${primaryBtn} w-full`}>
                   {busy === "card" ? "Opening secure card payment…" : `Pay ${money(total)} by card`}
                 </button>
-                {PAYPAL_CLIENT_ID && (
-                  <PayPalScriptProvider options={{ clientId: PAYPAL_CLIENT_ID, currency: "USD" }}>
+                {paypalClientId && (
+                  <PayPalScriptProvider options={{ clientId: paypalClientId, currency: "USD" }}>
+                    <PayPalLoadStatus />
                     <PayPalButtons
-                      key={`${plan.name}-${choice.computers}`}
+                      forceReRender={[plan.name, choice.computers]}
                       style={{ layout: "horizontal", shape: "rect", tagline: false, height: 42 }}
                       createOrder={async () => (await createPaypalOrder(plan.name, choice.computers)).id}
                       onApprove={async (data, actions) => {

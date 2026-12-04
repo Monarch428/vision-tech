@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDialogKeys } from "../../hooks/useDialogKeys";
 import { capturePaypalOrder, confirmStripePayment, createPaypalOrder, createStripeCheckout, downloadInvoice, getMyInvoices, getMySubscription, getPlans, updateSubscription } from "../../services/user/billingSub.service";
 import PlanPicker from "../../components/PlanPicker";
+import PayPalLoadStatus from "../../components/PayPalLoadStatus";
+import { usePaypalClientId } from "../../hooks/usePaypalClientId";
 import { choiceFromQuery, computersText, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
 import { getErrorMessage } from "../../utils/errors";
 
@@ -462,6 +464,7 @@ export default function BillingSub() {
     return { name: tier.name, label: tier.label, computers: choice.computers, price, display: money(price), period: "/month" };
   }, [plans, choice]);
 
+  const paypalClientId = usePaypalClientId();
   const [wizardPlan, setWizardPlan] = useState<Target | null>(null);
   const [paypalPlan, setPaypalPlan] = useState<Target | null>(null);
   const paypalDialogRef = useDialogKeys(() => setPaypalPlan(null), Boolean(paypalPlan));
@@ -725,12 +728,18 @@ export default function BillingSub() {
               <strong>{paypalPlan.label}</strong> plan ({computersText(paypalPlan.computers)}) for{" "}
               <strong>{paypalPlan.display}/month</strong>
             </p>
-            <PayPalScriptProvider
+            {!paypalClientId && (
+              <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                {paypalClientId === undefined ? "Loading PayPal…" : "PayPal is not available right now. Please pay by card instead."}
+              </p>
+            )}
+            {paypalClientId && <PayPalScriptProvider
               options={{
-                clientId: import.meta.env.VITE_PAYPAL_CLIENT_ID,
+                clientId: paypalClientId,
                 currency: "USD",
               }}
             >
+              <PayPalLoadStatus />
               <PayPalButtons
                 style={{ layout: "vertical", shape: "rect" }}
                 createOrder={async () => {
@@ -764,7 +773,7 @@ export default function BillingSub() {
                   setPaypalPlan(null);
                 }}
               />
-            </PayPalScriptProvider>
+            </PayPalScriptProvider>}
           </div>
         </div>
       )}
