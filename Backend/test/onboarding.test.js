@@ -39,13 +39,13 @@ test('sign-up needs a paid plan but no device details', async () => {
   assert.equal((await t.request('POST', '/auth/register', { body: base })).status, 400);
   assert.equal((await t.request('POST', '/auth/register', { body: { ...base, planName: 'free' } })).status, 400);
 
-  const res = await t.request('POST', '/auth/register', { body: { ...base, planName: 'pro' } });
+  const res = await t.request('POST', '/auth/register', { body: { ...base, planName: 'home-starter' } });
   assert.equal(res.status, 201);
   assert.equal(res.body.requiresOtp, true);
 
   const user = await UserManagement.findOne({ email: EMAIL }).lean();
   assert.equal(user.onboarding.required, true);
-  assert.equal(user.onboarding.selectedPlan, 'pro');
+  assert.equal(user.onboarding.selectedPlan, 'home-starter');
   assert.equal(user.plan, 'free');
   userId = String(user._id);
   await UserManagement.updateOne({ _id: userId }, { $set: { isActive: true } });
@@ -74,14 +74,14 @@ test('accounts outside the flow are unaffected', async () => {
 });
 
 test('payment returns to onboarding, unlocks setup and sends one welcome', async () => {
-  await api('POST', '/payments/stripe/checkout', { planName: 'pro', returnTo: 'onboarding' });
+  await api('POST', '/payments/stripe/checkout', { planName: 'home-starter', returnTo: 'onboarding' });
   assert.match(created[0].success_url, /\/onboarding\?stripe_session=/);
-  await api('POST', '/payments/stripe/checkout', { planName: 'pro', returnTo: 'https://evil.test' });
+  await api('POST', '/payments/stripe/checkout', { planName: 'home-starter', returnTo: 'https://evil.test' });
   assert.match(created[1].success_url, /\/user\/billingsubscriptions\?/);
 
   sessions.set('cs_onb', {
-    id: 'cs_onb', status: 'complete', payment_status: 'paid', currency: 'usd', amount_total: 4999,
-    payment_intent: 'pi_onb', client_reference_id: userId, metadata: { userId, planName: 'pro' },
+    id: 'cs_onb', status: 'complete', payment_status: 'paid', currency: 'usd', amount_total: 4500,
+    payment_intent: 'pi_onb', client_reference_id: userId, metadata: { userId, planName: 'home-starter' },
   });
   sent.length = 0;
   assert.equal((await api('POST', '/payments/stripe/confirm', { sessionId: 'cs_onb' })).status, 200);
@@ -90,7 +90,7 @@ test('payment returns to onboarding, unlocks setup and sends one welcome', async
 
   const after = await state();
   assert.equal(after.paid, true);
-  assert.equal(after.plan, 'pro');
+  assert.equal(after.plan, 'home-starter');
   assert.equal(after.method, null);
   assert.equal(sent.filter((mail) => /Welcome to NVT Essentials/.test(mail.subject)).length, 1);
   assert.equal(sent.filter((mail) => /Payment receipt/.test(mail.subject)).length, 1);

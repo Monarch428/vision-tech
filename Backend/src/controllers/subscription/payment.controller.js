@@ -7,6 +7,7 @@ const { fulfilPaypalCapture, recordPendingCapture, recordFailedCapture, parseCus
 const UserManagement = require('../../models/user-management/User');
 const { isStaff } = require('../../middleware/auth.middleware');
 const { client } = require('../../utils/paypal');
+const { resolvePurchase, planLabel } = require('../../utils/plans');
 const systemLogger = require("../../utils/systemLogger");
 
 // ─── GET /api/payments/my ─────────────────────────────────────────────────────
@@ -237,8 +238,10 @@ const downloadInvoicePdf = async (req, res) => {
     doc.moveDown();
 
     doc.fontSize(14).text('Subscription Details', { underline: true });
-    doc.fontSize(12).text(`Plan: ${plan?.name || 'N/A'}`);
-    doc.text(`Plan Price: $${plan?.price ?? payment.amount}`);
+    const computers = payment.computers || payment.subscription?.computers || 1;
+    doc.fontSize(12).text(`Plan: ${planLabel(payment.planName || plan) || 'N/A'}`);
+    doc.text(`Computers covered: ${computers}`);
+    doc.text(`Price per computer: $${(payment.amount / computers).toFixed(2)} per month`);
     doc.text(`Subscription ID: ${payment.subscription?._id || 'N/A'}`);
     doc.moveDown();
 
@@ -283,11 +286,13 @@ const downloadInvoicePdf = async (req, res) => {
 // The price always comes from the Plan collection, never from the client.
 const createPaypalOrder = async (req, res) => {
   try {
-    const planName = String(req.body.planName || '').toLowerCase();
-    const plan = await Plan.findOne({ name: planName });
-    if (!plan || plan.price <= 0) {
-      return res.status(400).json({ message: 'Choose a valid paid plan' });
+    let purchase;
+    try {
+      purchase = await resolvePurchase(req.body.planName, req.body.computers);
+    } catch (error) {
+      return res.status(400).json({ message: error.message });
     }
+    const { plan, computers, total } = purchase;
 
     const order = await client.execute({
       verb: 'POST',
@@ -295,9 +300,9 @@ const createPaypalOrder = async (req, res) => {
       body: {
         intent: 'CAPTURE',
         purchase_units: [{
-          custom_id: `${req.user.id}:${plan.name}`,
-          description: `Vision Tech ${plan.name} plan (${plan.billingCycle})`,
-          amount: { currency_code: 'USD', value: plan.price.toFixed(2) },
+          custom_id: `${req.user.id}:${plan.name}:${computers}`,
+          description: `${planLabel(plan)} — ${computers} computer${computers === 1 ? '' : 's'}, one month`,
+          amount: { currency_code: 'USD', value: total.toFixed(2) },
         }],
       },
     });
@@ -307,7 +312,7 @@ const createPaypalOrder = async (req, res) => {
       action: "PAYPAL_ORDER_CREATED",
       user: req.user?._id,
       userEmail: req.user?.email,
-      details: `PayPal order created: ${order.result.id} — ${plan.name} $${plan.price}`,
+      details: `PayPal order created: ${order.result.id} — ${plan.name} x${computers} $${total}`,
       module: "payments",
       ipAddress: req.ip,
     });
@@ -337,6 +342,8 @@ const shapeSubscription = (sub) => ({
   sub_id: sub.sub_id,
   user: sub.user,
   planName: sub.plan?.name,
+  planLabel: planLabel(sub.plan),
+  computers: sub.computers || 1,
   status: sub.status,
   startDate: sub.startDate,
   endDate: sub.cancelledAt || null,
@@ -453,7 +460,7 @@ const listPaymentsAdmin = async (req, res) => {
         .populate('user', 'name email').populate({ path: 'subscription', populate: { path: 'plan', select: 'name' } }).lean(),
       Payment.countDocuments(filter),
       Payment.aggregate([
-        { $match: filter },
+        { $match: { ...filter, isTest: { $ne: true } } }, // test payments are not revenue
         { $group: { _id: { method: '$paymentMethod', status: '$status' }, count: { $sum: 1 }, amount: { $sum: '$amount' } } },
       ]),
     ]);
@@ -478,6 +485,9 @@ const listPaymentsAdmin = async (req, res) => {
         status: p.status,
         paymentMethod: p.paymentMethod,
         planName: p.planName || planByPrice.get(p.amount) || null,
+        planLabel: planLabel(p.planName || planByPrice.get(p.amount)) || null,
+        computers: p.computers || null,
+        isTest: Boolean(p.isTest),
         customer: p.user ? { id: p.user._id, name: p.user.name, email: p.user.email } : null,
         transactionId: p.transactionId || null,
         refundedAt: p.refundedAt,

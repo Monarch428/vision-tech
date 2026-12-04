@@ -277,7 +277,7 @@ export default function DevicesConsole() {
                         {d.customer ? (
                           <>
                             <p className="text-gray-900">{d.customer.name}</p>
-                            <p className="text-xs text-gray-500">{d.customer.email} · <span className="capitalize">{d.customer.plan}</span></p>
+                            <p className="text-xs text-gray-500">{d.customer.email} · <span>{d.customer.plan}</span></p>
                           </>
                         ) : (
                           <p className="text-amber-700 text-xs font-semibold">Not linked</p>

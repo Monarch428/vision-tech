@@ -8,42 +8,13 @@ const Subscription = require("../models/subscription/Subscription");
 const SystemConfig = require("../models/system-config/SystemConfig");
 const getMongoUri = require("../conifg/getMongoUri");
 const { encryptSecret } = require("../utils/secretBox");
+const { PLAN_CATALOGUE } = require("../utils/plans");
 
+// The price list on sale lives in utils/plans.js. 'enterprise' is not sold: it
+// is the internal plan staff accounts are placed on (no device limit).
 const PLAN_DEFINITIONS = [
-  {
-    name: "free",
-    price: 0,
-    billingCycle: "monthly",
-    features: [
-      "1 Device monitoring",
-      "Basic support",
-      "Self-help tools",
-      "Community access",
-    ],
-  },
-  {
-    name: "pro",
-    price: 49.99,
-    billingCycle: "monthly",
-    features: [
-      "5 Devices monitoring",
-      "Priority support",
-      "Antivirus services",
-      "RMM included",
-    ],
-  },
-  {
-    name: "enterprise",
-    price: 149.99,
-    billingCycle: "monthly",
-    features: [
-      "Unlimited devices",
-      "24/7 dedicated support",
-      "Full antivirus suite",
-      "Advanced RMM",
-      "Custom integrations",
-    ],
-  },
+  ...PLAN_CATALOGUE,
+  { name: "enterprise", label: "Staff", category: null, price: 0, features: [] },
 ];
 
 const parseArgs = () => {
@@ -194,11 +165,7 @@ const ensurePlans = async (dryRun) => {
     await Plan.updateOne(
       { name: plan.name },
       {
-        $set: {
-          price: plan.price,
-          billingCycle: plan.billingCycle,
-          features: plan.features,
-        },
+        $set: { custom: false, billingCycle: "monthly", ...plan },
       },
       { upsert: true }
     );

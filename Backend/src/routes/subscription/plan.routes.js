@@ -3,12 +3,15 @@ const Plan = require('../../models/subscription/Plan');
 
 const router = express.Router();
 
-// GET /api/plans — public price list, so the Billing page shows exactly what the
-// server will charge (prices live only in the database).
+// GET /api/plans — the plans on sale, so every page shows exactly what the
+// server will charge. `price` is per computer, per month.
 router.get('/', async (req, res) => {
   try {
-    const plans = await Plan.find().select('name price billingCycle features').sort({ price: 1 }).lean();
-    res.json({ success: true, plans: plans.map(({ name, price, billingCycle, features }) => ({ name, price, billingCycle, features })) });
+    const plans = await Plan.find({ category: { $in: ['home', 'business'] } })
+      .select('-_id name label category price minComputers maxComputers custom billingCycle features')
+      .sort({ category: -1, minComputers: 1 })
+      .lean();
+    res.json({ success: true, plans });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

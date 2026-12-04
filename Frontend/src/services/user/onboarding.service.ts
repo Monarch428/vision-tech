@@ -10,6 +10,7 @@ export interface OnboardingState {
   paid?: boolean;
   plan?: string;
   selectedPlan?: string | null;
+  selectedComputers?: number | null;
   method?: InstallMethod | null;
   steps?: Record<OnboardingStep, boolean>;
   technician?: { ticketNumber: string; status: string; preferredAt: string; phone: string } | null;

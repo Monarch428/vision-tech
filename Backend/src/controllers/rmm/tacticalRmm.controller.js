@@ -9,6 +9,7 @@ const RmmAction = require('../../models/rmm/RmmAction');
 const SystemLog = require('../../models/system-log/SystemLogs');
 const { ACTIONS, availableActions, runAction } = require('../../utils/rmmActions');
 const { getDeviceLimit } = require('../../utils/planLimits');
+const { planLabel } = require('../../utils/plans');
 const { syncRmmDevices, getSyncStatus, getCachedSites } = require('../../cron/rmmDeviceSync');
 const { isStaff } = require('../../middleware/auth.middleware');
 
@@ -57,9 +58,9 @@ exports.getDevices = async (req, res) => {
 
     let limit = null;
     if (!staff) {
-      const owner = await UserManagement.findById(req.user.id).select('plan').lean();
-      const max = getDeviceLimit(owner?.plan);
-      limit = { plan: owner?.plan || 'free', max: max === Infinity ? null : max, used: devices.length };
+      const owner = await UserManagement.findById(req.user.id).select('plan computers').lean();
+      const max = getDeviceLimit(owner);
+      limit = { plan: planLabel(owner?.plan || 'free'), max: max === Infinity ? null : max, used: devices.length };
     }
 
     const { lastSuccessAt, stale } = getSyncStatus();
@@ -202,14 +203,14 @@ exports.generateInstaller = async (req, res) => {
 
     // Policy A1: customers at their plan's device limit can't create installers.
     if (!isStaff(req)) {
-      const owner = await UserManagement.findById(req.user.id).select('plan').lean();
-      const max = getDeviceLimit(owner?.plan);
+      const owner = await UserManagement.findById(req.user.id).select('plan computers').lean();
+      const max = getDeviceLimit(owner);
       const used = (await tacticalService.listAgentsBySite(siteId)).length;
       if (used >= max) {
         return res.status(409).json({
           success: false,
           code: 'DEVICE_LIMIT_REACHED',
-          message: `Your ${owner?.plan || 'free'} plan allows ${max} device${max === 1 ? '' : 's'} and you have ${used}. Remove a device or upgrade your plan to add another.`,
+          message: `Your ${planLabel(owner?.plan || 'free')} plan covers ${max} computer${max === 1 ? '' : 's'} and you have ${used}. Remove a device or change your plan to add another.`,
         });
       }
     }
@@ -541,7 +542,7 @@ exports.getConsole = async (req, res) => {
         lastSeen: d.lastSeen,
         siteId: d.siteId,
         siteName: d.siteName,
-        customer: owner ? { id: owner._id, name: owner.name, email: owner.email, plan: owner.plan || 'free' } : null,
+        customer: owner ? { id: owner._id, name: owner.name, email: owner.email, plan: planLabel(owner.plan || 'free') } : null,
         openAlerts: alertsByAgent.get(d.agentId) || 0,
         overLimit: Boolean(d.overLimit),
         storage: d.storage ?? null,

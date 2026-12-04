@@ -16,7 +16,7 @@ const nextInvoiceNumber = async () => {
   return `INV-${String(paymentCount + 1).padStart(3, '0')}`;
 };
 
-// Activates `plan` for `userId` after a verified payment (or a staff change when
+// Activates `plan` for `computers` computers for `userId` after a verified payment (or a staff change when
 // no payment is passed). Keeps the subscription and the user's `plan` field in
 // sync, because device limits read the latter.
 //
@@ -24,8 +24,10 @@ const nextInvoiceNumber = async () => {
 // the transaction that last extended it and a payment is recorded once per
 // transaction, so a retry after a failure finishes whatever was left without
 // adding a second month or a second invoice.
-const activatePlan = async ({ userId, plan, payment }) => {
+const activatePlan = async ({ userId, plan, computers, payment }) => {
   const now = new Date();
+  const count = plan.name === 'free' ? 1 : Math.max(1, Number(computers) || plan.minComputers || 1);
+  const userPlan = { plan: plan.name, computers: count };
 
   let subscription = await Subscription.findOne({ user: userId }).sort({ createdAt: -1 });
   if (!subscription) {
@@ -38,15 +40,16 @@ const activatePlan = async ({ userId, plan, payment }) => {
   const alreadyApplied = Boolean(recorded)
     || (payment?.transactionId && subscription.lastTransactionId === payment.transactionId);
   if (alreadyApplied) {
-    await UserManagement.updateOne({ _id: userId }, { $set: { plan: plan.name } });
-    const paymentRecord = recorded || await recordPayment({ userId, subscription, plan, payment, now });
-    if (plan.price > 0) await provisionPaidCompany(await User.findById(userId));
+    await UserManagement.updateOne({ _id: userId }, { $set: userPlan });
+    const paymentRecord = recorded || await recordPayment({ userId, subscription, plan, count, payment, now });
+    if (plan.name !== 'free') await provisionPaidCompany(await User.findById(userId));
     return { subscription, payment: paymentRecord };
   }
 
   // Renewing the same paid plan early extends from its current end date, so
   // the customer doesn't lose the days they already paid for.
   const isEarlyRenewal = String(subscription.plan) === String(plan._id)
+    && (subscription.computers || 1) === count
     && subscription.status === 'active'
     && subscription.nextRenewalDate > now;
   const nextRenewalDate = new Date(isEarlyRenewal ? subscription.nextRenewalDate : now);
@@ -58,7 +61,8 @@ const activatePlan = async ({ userId, plan, payment }) => {
 
   Object.assign(subscription, {
     plan: plan._id,
-    amount: plan.price,
+    computers: count,
+    amount: Math.round(plan.price * count * 100) / 100,
     status: 'active',
     nextRenewalDate,
     cancelledAt: null,
@@ -69,18 +73,18 @@ const activatePlan = async ({ userId, plan, payment }) => {
   });
   await subscription.save();
 
-  await UserManagement.updateOne({ _id: userId }, { $set: { plan: plan.name } });
+  await UserManagement.updateOne({ _id: userId }, { $set: userPlan });
 
-  const paymentRecord = await recordPayment({ userId, subscription, plan, payment, now });
+  const paymentRecord = await recordPayment({ userId, subscription, plan, count, payment, now });
 
-  if (plan.price > 0) {
+  if (plan.name !== 'free') {
     await provisionPaidCompany(await User.findById(userId));
   }
 
   return { subscription, payment: paymentRecord };
 };
 
-const recordPayment = async ({ userId, subscription, plan, payment, now }) => {
+const recordPayment = async ({ userId, subscription, plan, count, payment, now }) => {
   let paymentRecord = null;
   if (payment?.pendingRecordId) {
     // A payment the gateway held as pending has now completed: finish that record.
@@ -93,6 +97,7 @@ const recordPayment = async ({ userId, subscription, plan, payment, now }) => {
           amount: payment.amount,
           status: 'success',
           planName: plan.name,
+          computers: count,
           paidAt: now,
         },
       },
@@ -108,6 +113,8 @@ const recordPayment = async ({ userId, subscription, plan, payment, now }) => {
       paymentMethod: payment.method,
       transactionId: payment.transactionId,
       planName: plan.name,
+      computers: count,
+      isTest: Boolean(payment.isTest),
       paidAt: now,
     });
   }

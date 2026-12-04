@@ -36,11 +36,11 @@ beforeEach(async () => {
   await activatePlan({ userId: t.ids.user, plan: await Plan.findOne({ name: 'free' }) });
 });
 
-const pay = async (method, transactionId, planName = 'pro') =>
+const pay = async (method, transactionId, planName = 'home-starter') =>
   (await activatePlan({
     userId: t.ids.user,
     plan: await Plan.findOne({ name: planName }),
-    payment: { amount: 49.99, method, transactionId },
+    payment: { amount: 45, method, transactionId },
   })).payment;
 const userPlan = async () => (await UserManagement.findById(t.ids.user).lean()).plan;
 const refund = (id, body = { confirm: true, reason: 'Customer request' }, token = t.tokens.admin) =>
@@ -49,7 +49,11 @@ const refund = (id, body = { confirm: true, reason: 'Customer request' }, token 
 test('plans are served from the database, publicly', async () => {
   const res = await t.request('GET', '/plans');
   assert.equal(res.status, 200);
-  assert.deepEqual(res.body.plans.map((p) => [p.name, p.price]), [['free', 0], ['pro', 49.99], ['enterprise', 149.99]]);
+  assert.deepEqual(res.body.plans.map((p) => [p.name, p.price, p.minComputers, p.maxComputers]), [
+    ['home-starter', 45, 1, 1], ['home-duo', 40, 2, 2], ['home-family', 30, 3, 5],
+    ['business-solo', 85, 1, 1], ['business-team', 75, 2, 5], ['business-office', 65, 6, 10], ['business-custom', 0, 11, null],
+  ]);
+  assert.equal(res.body.plans.at(-1).custom, true);
 });
 
 test('the payments overview is staff-only and totals by gateway', async () => {
@@ -74,7 +78,7 @@ test('customers cannot refund; staff must confirm', async () => {
 
 test('a Stripe refund refunds at Stripe, records it and moves the customer to Free', async () => {
   const payment = await pay('stripe', 'pi_c');
-  assert.equal(await userPlan(), 'pro');
+  assert.equal(await userPlan(), 'home-starter');
   const res = await refund(payment._id);
   assert.equal(res.status, 200);
   assert.deepEqual(calls, [['stripe.refund', 'pi_c']]);
@@ -99,7 +103,7 @@ test('a failed gateway refund changes nothing and can be retried', async () => {
   stripeRefundFails = true;
   assert.equal((await refund(payment._id)).status, 502);
   assert.equal((await Payment.findById(payment._id).lean()).status, 'success');
-  assert.equal(await userPlan(), 'pro');
+  assert.equal(await userPlan(), 'home-starter');
   stripeRefundFails = false;
   assert.equal((await refund(payment._id)).status, 200);
 });
@@ -109,7 +113,7 @@ test('refunding an older payment keeps a plan the customer paid for again', asyn
   await Payment.updateOne({ _id: old._id }, { $set: { paidAt: new Date(Date.now() - 40 * 86400000) } });
   await pay('stripe', 'pi_new');
   assert.equal((await refund(old._id)).status, 200);
-  assert.equal(await userPlan(), 'pro');
+  assert.equal(await userPlan(), 'home-starter');
 });
 
 const webhook = async (type, object) => {
@@ -133,7 +137,7 @@ test('a refund made in the Stripe Dashboard is recorded via webhook', async () =
 });
 
 test('a dispute is logged for staff', async () => {
-  const status = await webhook('charge.dispute.created', { id: 'dp_1', payment_intent: 'pi_x', amount: 4999, reason: 'fraudulent' });
+  const status = await webhook('charge.dispute.created', { id: 'dp_1', payment_intent: 'pi_x', amount: 4500, reason: 'fraudulent' });
   assert.equal(status, 200);
   assert.ok(await SystemLog.exists({ action: 'STRIPE_DISPUTE_CREATED' }));
 });
@@ -146,12 +150,12 @@ test('a Dashboard refund without embedded refunds still records the refund id', 
 
 test('a lost dispute is treated like a refund; a won dispute changes nothing', async () => {
   const lost = await pay('stripe', 'pi_lost');
-  assert.equal(await webhook('charge.dispute.closed', { id: 'dp_l', payment_intent: 'pi_lost', amount: 4999, reason: 'fraudulent', status: 'lost' }), 200);
+  assert.equal(await webhook('charge.dispute.closed', { id: 'dp_l', payment_intent: 'pi_lost', amount: 4500, reason: 'fraudulent', status: 'lost' }), 200);
   assert.equal((await Payment.findById(lost._id).lean()).status, 'refunded');
   assert.equal(await userPlan(), 'free');
 
   const won = await pay('stripe', 'pi_won');
-  assert.equal(await webhook('charge.dispute.closed', { id: 'dp_w', payment_intent: 'pi_won', amount: 4999, reason: 'fraudulent', status: 'won' }), 200);
+  assert.equal(await webhook('charge.dispute.closed', { id: 'dp_w', payment_intent: 'pi_won', amount: 4500, reason: 'fraudulent', status: 'won' }), 200);
   assert.equal((await Payment.findById(won._id).lean()).status, 'success');
-  assert.equal(await userPlan(), 'pro');
+  assert.equal(await userPlan(), 'home-starter');
 });

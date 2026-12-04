@@ -110,6 +110,7 @@ const UserManagement = require('../src/models/user-management/User');
 const Plan = require('../src/models/subscription/Plan');
 const SystemConfig = require('../src/models/system-config/SystemConfig');
 const { activatePlan } = require('../src/utils/planActivation');
+const { syncPlans } = require('../src/utils/plans');
 
 const PASSWORDS = { user: 'User@12345', admin: 'Admin@12345', superadmin: 'Super@12345' };
 
@@ -117,9 +118,9 @@ const seed = async () => {
   await mongoose.connection.dropDatabase();
   // Dropping the database also drops indexes (unique keys the app relies on); rebuild them.
   await Promise.all(Object.values(mongoose.models).map((model) => model.createIndexes()));
-  for (const [name, price] of [['free', 0], ['pro', 49.99], ['enterprise', 149.99]]) {
-    await Plan.create({ name, price, billingCycle: 'monthly', features: [] });
-  }
+  await syncPlans();
+  // Internal plan for staff accounts (not on sale).
+  await Plan.create({ name: 'enterprise', label: 'Staff', price: 0, features: [] });
   await SystemConfig.create({
     general: { siteName: 'Test', maintenanceMode: false },
     email: { smtpHost: '', smtpPassword: '' },

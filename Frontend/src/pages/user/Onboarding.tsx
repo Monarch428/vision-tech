@@ -6,6 +6,8 @@ import BrandLogo from "../../components/BrandLogo";
 import { getErrorMessage } from "../../utils/errors";
 import { BOOK_A_CALL_URL } from "../../utils/links";
 import { capturePaypalOrder, confirmStripePayment, createPaypalOrder, createStripeCheckout, getPlans } from "../../services/user/billingSub.service";
+import PlanPicker from "../../components/PlanPicker";
+import { choiceFromQuery, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
 import { generateInstaller } from "../../services/user/rmm.service";
 import { getBitdefenderDownloadLink } from "../../services/user/selfhelp.service";
 import { getOnboarding, requestTechnician, setInstallMethod, setOnboardingStep, type InstallMethod, type OnboardingState, type OnboardingStep } from "../../services/user/onboarding.service";
@@ -15,10 +17,6 @@ import { bitdefenderPlatform, detectInstaller, download, platformName, type Plat
 // Progress is stored on the account, so this page always resumes where the
 // customer left off.
 
-type Plan = { name: string; price: number; billingCycle: string };
-// Same display names as Billing & Subscription.
-const PLAN_LABELS: Record<string, string> = { pro: "Plus", enterprise: "Complete" };
-const planLabel = (name?: string | null) => (name ? PLAN_LABELS[name] || name : "");
 
 const STAGES = ["Account", "Payment", "Installation method", "Setup"];
 const PAYPAL_CLIENT_ID = import.meta.env.VITE_PAYPAL_CLIENT_ID;
@@ -57,7 +55,7 @@ export default function Onboarding() {
   const navigate = useNavigate();
   const [state, setState] = useState<OnboardingState | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [planName, setPlanName] = useState("");
+  const [choice, setChoice] = useState<PlanChoice>({ category: "home", computers: 1 });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -100,9 +98,12 @@ export default function Onboarding() {
       try {
         const [current, planList] = await Promise.all([getOnboarding(), getPlans()]);
         if (!current.required) return navigate("/user/dashboard", { replace: true });
-        const paidPlans = planList.filter((plan) => plan.price > 0);
-        setPlans(paidPlans);
-        setPlanName(paidPlans.some((plan) => plan.name === current.selectedPlan) ? (current.selectedPlan as string) : paidPlans[0]?.name || "");
+        setPlans(planList);
+        // Start from what was chosen at sign-up; it can still be changed here.
+        setChoice(choiceFromQuery(
+          new URLSearchParams({ plan: current.selectedPlan || "", computers: String(current.selectedComputers || "") }),
+          planList,
+        ));
         setState(current);
       } catch (err) {
         setError(getErrorMessage(err, "We couldn't load your setup. Please refresh the page."));
@@ -112,13 +113,15 @@ export default function Onboarding() {
     })();
   }, [navigate]);
 
-  const plan = plans.find((item) => item.name === planName);
+  const plan = tierFor(plans, choice);
+  const total = plan ? totalFor(plan, choice.computers) : 0;
   const stage = !state?.paid ? 1 : !state.method ? 2 : 3;
   const steps = state?.steps || { agent: false, antivirus: false, backup: false };
   const doneCount = Object.values(steps).filter(Boolean).length;
 
   const payByCard = () => run("card", async () => {
-    const { url } = await createStripeCheckout(planName, "onboarding");
+    if (!plan) return;
+    const { url } = await createStripeCheckout(plan.name, choice.computers, "onboarding");
     window.location.assign(url);
   });
 
@@ -206,32 +209,26 @@ export default function Onboarding() {
             <h1 className="text-xl font-semibold text-black">Complete your subscription</h1>
             <p className="mt-1 text-sm text-gray-500">Your account is ready. Pay securely to activate NVT Essentials — there is nothing to download or install at this point.</p>
 
-            <div className="mt-4 space-y-2">
-              {plans.map((item) => (
-                <label key={item.name} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${planName === item.name ? "border-green-500 bg-green-50" : "border-gray-200 hover:border-gray-300"}`}>
-                  <input type="radio" name="plan" checked={planName === item.name} onChange={() => setPlanName(item.name)} className="accent-green-600" />
-                  <span className="flex-1 text-sm font-semibold text-black">NVT Essentials {planLabel(item.name)}</span>
-                  <span className="text-sm font-semibold text-black">${item.price.toFixed(2)}<span className="font-normal text-gray-500">/month</span></span>
-                </label>
-              ))}
+            <div className="mt-4">
+              <PlanPicker plans={plans} value={choice} onChange={setChoice} />
             </div>
 
             {plan && (
               <div className="mt-5 space-y-3">
                 <button onClick={payByCard} disabled={!!busy} className={`${primaryBtn} w-full`}>
-                  {busy === "card" ? "Opening secure card payment…" : `Pay $${plan.price.toFixed(2)} by card`}
+                  {busy === "card" ? "Opening secure card payment…" : `Pay ${money(total)} by card`}
                 </button>
                 {PAYPAL_CLIENT_ID && (
                   <PayPalScriptProvider options={{ clientId: PAYPAL_CLIENT_ID, currency: "USD" }}>
                     <PayPalButtons
-                      key={plan.name}
+                      key={`${plan.name}-${choice.computers}`}
                       style={{ layout: "horizontal", shape: "rect", tagline: false, height: 42 }}
-                      createOrder={async () => (await createPaypalOrder(plan.name)).id}
+                      createOrder={async () => (await createPaypalOrder(plan.name, choice.computers)).id}
                       onApprove={async (data, actions) => {
                         try {
                           const result = await capturePaypalOrder(data.orderID);
                           if (result.pending) return setNotice(result.message);
-                          setNotice(`Payment received — $${plan.price.toFixed(2)}. A receipt is on its way to your email.`);
+                          setNotice(`Payment received — ${money(total)}. A receipt is on its way to your email.`);
                           setState(await getOnboarding());
                         } catch (err) {
                           // Declined funding source: let the buyer pick another one in PayPal.
@@ -243,7 +240,7 @@ export default function Onboarding() {
                     />
                   </PayPalScriptProvider>
                 )}
-                <p className="text-xs text-gray-500">One {plan.billingCycle} period is charged now. Next, you choose whether to set things up yourself or have an NVT technician do it for you.</p>
+                <p className="text-xs text-gray-500">One month is charged now. Next, you choose whether to set things up yourself or have an NVT technician do it for you.</p>
               </div>
             )}
           </section>
@@ -279,7 +276,7 @@ export default function Onboarding() {
           /* ── Step 3: welcome + installation method ───────────────────── */
           <section>
             <h1 className="text-xl font-semibold text-black">Welcome to NVT Essentials</h1>
-            <p className="mt-1 text-sm text-gray-500">Your {planLabel(state.plan)} subscription is active. Now let's get your computer protected. You don't need to be technical — pick whichever feels more comfortable, and you can switch at any time.</p>
+            <p className="mt-1 text-sm text-gray-500">Your {planLabel(state.plan, plans)} subscription is active. Now let's get your computer protected. You don't need to be technical — pick whichever feels more comfortable, and you can switch at any time.</p>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col rounded-xl border border-gray-200 p-4">
                 <h2 className="text-base font-semibold text-black">Set it up myself</h2>

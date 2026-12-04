@@ -195,8 +195,8 @@ test('device setup secrets are removed from request logs', () => {
 // ── Payments and jobs ─────────────────────────────────────────────────────────
 
 test('applying the same payment twice adds one month and one invoice', async () => {
-  const plan = await Plan.findOne({ name: 'pro' });
-  const payment = { amount: 49.99, method: 'stripe', transactionId: 'pi_retry_1' };
+  const plan = await Plan.findOne({ name: 'home-starter' });
+  const payment = { amount: 45, method: 'stripe', transactionId: 'pi_retry_1' };
   const first = await activatePlan({ userId: t.ids.user, plan, payment });
   const again = await activatePlan({ userId: t.ids.user, plan, payment });
   assert.equal(String(again.payment._id), String(first.payment._id));

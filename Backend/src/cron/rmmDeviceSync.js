@@ -83,7 +83,7 @@ const runLimited = async (items, limit, task) => {
 
 // Flags the newest devices beyond the user's plan limit; earlier ones stay in.
 const enforceDeviceLimit = async (user) => {
-  const limit = getDeviceLimit(user.plan);
+  const limit = getDeviceLimit(user);
   const devices = await RmmDevice.find({ user: user._id, removedAt: null }).sort({ firstSeenAt: 1, hostname: 1 });
   const newlyOver = [];
 
@@ -101,13 +101,13 @@ const enforceDeviceLimit = async (user) => {
     const names = newlyOver.map((d) => d.hostname || d.agentId).join(', ');
     await systemLogger({
       type: 'warning', action: 'RMM_DEVICE_OVER_LIMIT', user: user._id, userEmail: user.email,
-      details: `${user.email} has ${devices.length} devices on the ${user.plan || 'free'} plan (${describeLimit(user.plan)}). Over limit: ${names}`,
+      details: `${user.email} has ${devices.length} devices on the ${user.plan || 'free'} plan (${describeLimit(user)}). Over limit: ${names}`,
       module: 'rmm',
     });
     await notifyStaff({
       subject: `Device limit exceeded: ${user.email}`,
       html: `<p><strong>${user.name || user.email}</strong> has ${devices.length} monitored devices on the
-        <strong>${user.plan || 'free'}</strong> plan (${describeLimit(user.plan)}).</p>
+        <strong>${user.plan || 'free'}</strong> plan (${describeLimit(user)}).</p>
         <p>Over the limit: ${names}</p><p>No device was uninstalled automatically.</p>`,
     });
     await RmmDevice.updateMany({ _id: { $in: newlyOver.map((d) => d._id) } }, { $set: { overLimitNotifiedAt: new Date() } });
@@ -172,7 +172,7 @@ const syncOnce = async () => {
     // Site names are unique within a Tactical RMM client; the agent list only carries the name.
     const siteIdByName = new Map(sites.map((s) => [s.name, s.id]));
     const users = await UserManagement.find({ 'rmm.siteId': { $in: sites.map((s) => s.id) } })
-      .select('name email plan rmm')
+      .select('name email plan computers rmm')
       .lean();
     const userBySite = new Map(users.map((u) => [u.rmm.siteId, u]));
 

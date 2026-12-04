@@ -1,6 +1,7 @@
 const UserManagement = require('../models/user-management/User');
 const sendEmail = require('./sendEmail');
 const systemLogger = require('./systemLogger');
+const { planLabel } = require('./plans');
 
 // Customer emails about payments. Best effort: a missing SMTP setup is logged,
 // never allowed to break the payment itself.
@@ -22,7 +23,7 @@ const emailUser = async (userId, subject, html) => {
 const sendReceipt = (payment) =>
   emailUser(payment.user, `Payment receipt ${payment.invoiceNumber}`, (user) => `
     <p>Hi ${user.name || ''},</p>
-    <p>Thank you for your payment. Your <strong>${payment.planName || ''}</strong> plan is active.</p>
+    <p>Thank you for your payment. Your <strong>${planLabel(payment.planName)}</strong> plan is active${payment.computers ? ` for ${payment.computers} computer${payment.computers === 1 ? '' : 's'}` : ''}.</p>
     <table cellpadding="4">
       <tr><td>Invoice</td><td><strong>${payment.invoiceNumber}</strong></td></tr>
       <tr><td>Amount</td><td>$${Number(payment.amount).toFixed(2)} USD</td></tr>

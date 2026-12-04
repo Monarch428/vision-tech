@@ -7,6 +7,7 @@ const systemLogger = require("../../utils/systemLogger");
 const { provisionPaidCompany } = require('../../services/companyProvisioning.service');
 const { activatePlan } = require('../../utils/planActivation');
 const { isStaff } = require('../../middleware/auth.middleware');
+const { planLabel } = require('../../utils/plans');
 
 // ─── Helper: transform DB doc → frontend shape ────────────────────────────────
 const toClientShape = (sub) => {
@@ -16,6 +17,8 @@ const toClientShape = (sub) => {
     sub_id: plain.sub_id,
     user: plain.user,
     planName: plain.plan?.name || plain.plan,
+    planLabel: planLabel(plain.plan),
+    computers: plain.computers || 1,
     status: plain.status,
     startDate: plain.startDate,
     endDate: plain.cancelledAt || null,
@@ -28,7 +31,7 @@ const toClientShape = (sub) => {
 const getMySubscription = async (req, res) => {
   try {
     const subscription = await Subscription.findOne({ user: req.user.id })
-      .populate('plan', 'name price billingCycle features')
+      .populate('plan', 'name label category price billingCycle features')
       .sort({ createdAt: -1 });
 
     if (!subscription) {
@@ -69,7 +72,7 @@ const getMySubscription = async (req, res) => {
 // ─── POST /api/user-subscriptions ────────────────────────────────────────────
 const createUserSubscription = async (req, res) => {
   try {
-    const { user, planName } = req.body;
+    const { user, planName, computers } = req.body;
 
     const userExists = await User.findById(user);
     if (!userExists) {
@@ -93,7 +96,7 @@ const createUserSubscription = async (req, res) => {
     }
 
     // Staff-assigned plan: no payment is recorded (paid upgrades go through the gateway).
-    const { subscription } = await activatePlan({ userId: user, plan });
+    const { subscription } = await activatePlan({ userId: user, plan, computers });
 
 
     await systemLogger({
@@ -137,6 +140,7 @@ const createUserSubscription = async (req, res) => {
 const updateUserSubscription = async (req, res) => {
   try {
     const { planName, status, cancelledAt } = req.body;
+    const computers = Number(req.body.computers) || null;
     const staff = isStaff(req);
 
     const subscription = await Subscription.findById(req.params.id).populate('plan', 'name price');
@@ -150,7 +154,7 @@ const updateUserSubscription = async (req, res) => {
       if (String(subscription.user) !== String(req.user.id)) {
         return res.status(403).json({ success: false, message: 'You can only manage your own subscription' });
       }
-      if (planName || req.body.pendingPlanName) {
+      if (planName || computers || req.body.pendingPlanName) {
         return res.status(403).json({ success: false, message: 'Plan changes require a payment' });
       }
       const allowed = (status === 'cancelled' && subscription.status === 'active')
@@ -172,6 +176,8 @@ const updateUserSubscription = async (req, res) => {
       newPlan = plan;
       planChanged = true;
     }
+    // Staff changing only the number of computers on the same plan.
+    if (computers && computers !== (subscription.computers || 1)) planChanged = true;
 
     const previousStatus = subscription.status;
 
@@ -179,7 +185,9 @@ const updateUserSubscription = async (req, res) => {
     // Runs before the status change so an explicit status in the same request wins.
     let target = subscription;
     if (planChanged) {
-      const { subscription: activated } = await activatePlan({ userId: subscription.user, plan: newPlan });
+      const { subscription: activated } = await activatePlan({
+        userId: subscription.user, plan: newPlan, computers: computers || undefined,
+      });
       target = activated;
     }
 
@@ -203,7 +211,7 @@ const updateUserSubscription = async (req, res) => {
 
     // Build a meaningful details string based on what changed
     const changes = [];
-    if (planChanged) changes.push(`plan changed to "${planName}" ($${newPlan.price})`);
+    if (planChanged) changes.push(`plan changed to "${newPlan.name}" x${target.computers} ($${target.amount})`);
     if (status && status !== previousStatus) changes.push(`status changed from "${previousStatus}" to "${status}"`);
 
     await systemLogger({
@@ -359,7 +367,7 @@ const getAllSubscriptions = async (req, res) => {
   try {
     const subscriptions = await Subscription.find()
       .populate('user', 'name email')
-      .populate('plan', 'name price billingCycle')
+      .populate('plan', 'name label price billingCycle')
       .sort({ createdAt: -1 });
 
     const totalUsers = await User.countDocuments();

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDialogKeys } from "../../hooks/useDialogKeys";
 import { capturePaypalOrder, confirmStripePayment, createPaypalOrder, createStripeCheckout, downloadInvoice, getMyInvoices, getMySubscription, getPlans, updateSubscription } from "../../services/user/billingSub.service";
+import PlanPicker from "../../components/PlanPicker";
+import { choiceFromQuery, computersText, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
 import { getErrorMessage } from "../../utils/errors";
 
 type PaymentProvider = "paypal" | "stripe";
@@ -16,7 +18,10 @@ interface Subscription {
   _id: string;
   sub_id: string;
   user: string;
-  planName: "free" | "pro" | "enterprise";
+  planName: string;
+  planLabel?: string;
+  computers?: number;
+  amount?: number;
   status: "active" | "paused" | "expired" | "cancelled";
   startDate: string;
   endDate: string | null;
@@ -32,6 +37,8 @@ interface Invoice {
   status: "success" | "failed" | "pending" | "refunded";
   paymentMethod: string;
   paidAt: string;
+  planName?: string | null;
+  computers?: number | null;
   user?: {
     _id: string;
     name: string;
@@ -49,53 +56,12 @@ interface Invoice {
   };
 }
 
-const PLANS = [
-  {
-    name: "free" as const,
-    label: "Core",
-    price: 0,
-    display: "$0",
-    period: "forever",
-    color: "from-slate-400 to-slate-500",
-    features: [
-      "1 Device monitoring",
-      "Basic support",
-      "Self-help tools",
-      "Community access",
-    ],
-  },
-  {
-    name: "pro" as const,
-    label: "Plus",
-    price: 49.99,
-    display: "$49.99",
-    period: "/month",
-    color: "from-emerald-400 to-green-500",
-    features: [
-      "5 Devices monitoring",
-      "Priority support – 10 hrs",
-      "Antivirus services",
-      "RMM included",
-    ],
-  },
-  {
-    name: "enterprise" as const,
-    label: "Complete",
-    price: 149.99,
-    display: "$149.99",
-    period: "/month",
-    color: "from-violet-500 to-purple-600",
-    features: [
-      "Unlimited devices",
-      "24/7 dedicated support",
-      "Full antivirus suite",
-      "Advanced RMM",
-      "Custom integrations",
-    ],
-  },
-];
+// What the customer is about to buy: a tier for a number of computers.
+// `price` is the monthly total. Tiers and prices come from the server.
+type Target = { name: string; label: string; computers: number; price: number; display: string; period: string };
 
-
+const currentLabel = (sub: Subscription | null) =>
+  sub?.planName ? sub.planLabel || planLabel(sub.planName) : "Free";
 
 const CheckIcon = ({ size = 13 }: { size?: number }) => (
   <svg
@@ -142,7 +108,7 @@ function PlanChangeWizard({
   onConfirm,
   onClose,
 }: {
-  targetPlan: (typeof PLANS)[0];
+  targetPlan: Target;
   currentSub: Subscription | null;
   onConfirm: (provider: PaymentProvider) => void;
   onClose: () => void;
@@ -152,7 +118,7 @@ function PlanChangeWizard({
   // Upgrades take effect immediately; scheduled upgrades are not supported by the API.
   const [selected, setSelected] = useState<"now" | null>("now");
   // Renewing the current plan adds a month instead of replacing the plan.
-  const isRenewal = currentSub?.planName === targetPlan.name;
+  const isRenewal = currentSub?.planName === targetPlan.name && (currentSub.computers || 1) === targetPlan.computers;
   // Moving off the Free plan loses nothing, so the "cancelled, no refund" warnings don't apply.
   const fromFree = !currentSub?.planName || currentSub.planName === "free";
 
@@ -199,14 +165,10 @@ function PlanChangeWizard({
             </div>
             <div>
               <p className="text-sm font-semibold text-gray-900 leading-tight">
-                {isRenewal ? "Renew" : "Upgrade to"} {targetPlan.label}
+                {isRenewal ? "Renew" : "Switch to"} {targetPlan.label}
               </p>
               <p className="text-[11px] text-gray-400 leading-tight">
-                {currentSub?.planName
-                  ? currentSub.planName.charAt(0).toUpperCase() +
-                  currentSub.planName.slice(1)
-                  : "Free"}{" "}
-                → {targetPlan.label} · {targetPlan.display}
+                {currentLabel(currentSub)} → {targetPlan.label} · {computersText(targetPlan.computers)} · {targetPlan.display}
                 {targetPlan.period}
               </p>
             </div>
@@ -294,10 +256,7 @@ function PlanChangeWizard({
                 <p className="text-xs text-red-600 leading-relaxed">
                   Your{" "}
                   <strong>
-                    {currentSub?.planName
-                      ? currentSub.planName.charAt(0).toUpperCase() +
-                      currentSub.planName.slice(1)
-                      : "current"}
+                    {currentLabel(currentSub)}
                   </strong>{" "}
                   plan will be cancelled immediately.
                   {daysLeft > 0 && (
@@ -482,26 +441,29 @@ export default function BillingSub() {
   } | null>(null);
 
   // Wizard + PayPal state
-  // Prices come from the server so the page shows exactly what will be charged;
-  // PLANS only supplies labels, features and colours (and a fallback until loaded).
-  const [serverPrices, setServerPrices] = useState<Record<string, number> | null>(null);
+  // The price list comes from the server so the page shows exactly what will be charged.
+  const [plans, setPlans] = useState<Plan[]>([]);
+  // The picker starts on the plan the customer already has.
+  const [picked, setChoice] = useState<PlanChoice | null>(null);
   useEffect(() => {
-    getPlans()
-      .then((list) => setServerPrices(Object.fromEntries(list.map((p) => [p.name, p.price]))))
-      .catch(() => undefined);
+    getPlans().then(setPlans).catch(() => undefined);
   }, []);
-  const plans = useMemo(
-    () =>
-      PLANS.map((p) => {
-        const price = serverPrices?.[p.name];
-        return price === undefined ? p : { ...p, price, display: price === 0 ? "$0" : `$${price.toFixed(2)}` };
-      }),
-    [serverPrices],
+  const choice = useMemo(
+    () => picked ?? choiceFromQuery(new URLSearchParams({ plan: sub?.planName || "", computers: String(sub?.computers || "") }), plans),
+    [picked, plans, sub?.planName, sub?.computers],
   );
-  const priceOf = (name: string) => plans.find((p) => p.name === name)?.price ?? 0;
 
-  const [wizardPlan, setWizardPlan] = useState<(typeof PLANS)[0] | null>(null);
-  const [paypalPlan, setPaypalPlan] = useState<(typeof PLANS)[0] | null>(null);
+  const isPaidPlan = !!sub?.planName && sub.planName !== "free";
+  const currentAmount = isPaidPlan ? sub?.amount ?? 0 : 0;
+  const target = useMemo<Target | null>(() => {
+    const tier = tierFor(plans, choice);
+    if (!tier || tier.custom) return null;
+    const price = totalFor(tier, choice.computers);
+    return { name: tier.name, label: tier.label, computers: choice.computers, price, display: money(price), period: "/month" };
+  }, [plans, choice]);
+
+  const [wizardPlan, setWizardPlan] = useState<Target | null>(null);
+  const [paypalPlan, setPaypalPlan] = useState<Target | null>(null);
   const paypalDialogRef = useDialogKeys(() => setPaypalPlan(null), Boolean(paypalPlan));
 
   const isPausedByAdmin = sub?.status === "paused";
@@ -512,7 +474,7 @@ export default function BillingSub() {
   const isCancelled = sub?.status === "cancelled";
   // A paid plan can be renewed once it has ended (grace period) or within 3 days of its end.
   const canRenewCurrent =
-    priceOf(sub?.planName || "free") > 0 &&
+    isPaidPlan &&
     (sub?.status === "expired" ||
       (sub?.status === "active" &&
         !!sub?.nextRenewalDate &&
@@ -580,22 +542,6 @@ export default function BillingSub() {
     container.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  // Only "upgrade" or "same" are valid actions now — downgrades are blocked.
-  const getPlanActionType = (targetPlanName: string) => {
-    const currentPrice = priceOf(sub?.planName || "free");
-    const targetPrice = priceOf(targetPlanName);
-    if (targetPrice > currentPrice) return "upgrade";
-    if (targetPrice < currentPrice) return "downgrade";
-    return "same";
-  };
-
-  const handlePlanActionClick = (plan: (typeof PLANS)[0]) => {
-    const actionType = getPlanActionType(plan.name);
-    if (actionType === "downgrade") return;
-    if (actionType === "same" && !canRenewCurrent) return;
-    setWizardPlan(plan);
-  };
-
   const [stripeRedirecting, setStripeRedirecting] = useState(false);
 
   const handleWizardConfirm = async (provider: PaymentProvider) => {
@@ -607,7 +553,7 @@ export default function BillingSub() {
     if (!wizardPlan) return;
     setStripeRedirecting(true);
     try {
-      const { url } = await createStripeCheckout(wizardPlan.name);
+      const { url } = await createStripeCheckout(wizardPlan.name, wizardPlan.computers);
       window.location.assign(url); // Stripe's hosted payment page
     } catch (err: any) {
       setStripeRedirecting(false);
@@ -723,7 +669,11 @@ export default function BillingSub() {
     setPaypalPlan(null);
   }, [paypalPlan, fetchInvoices]);
 
-  const currentPlan = plans.find((p) => p.name === sub?.planName) || plans[0];
+  const currentPlan = {
+    name: sub?.planName || "free",
+    label: currentLabel(sub),
+    display: money(currentAmount),
+  };
 
   return (
     <>
@@ -772,7 +722,7 @@ export default function BillingSub() {
             </div>
             <p className="text-sm text-gray-500 mb-4">
               You're subscribing to the{" "}
-              <strong>{paypalPlan.label}</strong> plan for{" "}
+              <strong>{paypalPlan.label}</strong> plan ({computersText(paypalPlan.computers)}) for{" "}
               <strong>{paypalPlan.display}/month</strong>
             </p>
             <PayPalScriptProvider
@@ -784,7 +734,7 @@ export default function BillingSub() {
               <PayPalButtons
                 style={{ layout: "vertical", shape: "rect" }}
                 createOrder={async () => {
-                  const res = await createPaypalOrder(paypalPlan.name);
+                  const res = await createPaypalOrder(paypalPlan.name, paypalPlan.computers);
                   return res.id;
                 }}
                 onApprove={async (data, actions) => {
@@ -834,7 +784,7 @@ export default function BillingSub() {
 
         {sub?.status === "expired" && sub.graceUntil && (
           <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm px-4 py-3 rounded-xl">
-            Your <strong className="capitalize">{sub.planName}</strong> plan has ended. Your devices stay
+            Your <strong>{currentLabel(sub)}</strong> plan has ended. Your devices stay
             monitored until <strong>{new Date(sub.graceUntil).toLocaleDateString()}</strong>. Renew before
             then, or your account moves to the Free plan (1 device).
           </div>
@@ -856,7 +806,8 @@ export default function BillingSub() {
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <p className="text-xl font-bold text-gray-900">
-                    {currentPlan.label} Plan
+                    {currentPlan.label}
+                    {isPaidPlan ? ` · ${computersText(sub?.computers || 1)}` : " Plan"}
                   </p>
                   <p className="text-md text-gray-700">
                     Your current subscription · Started{" "}
@@ -981,7 +932,7 @@ export default function BillingSub() {
                     label: "Payment Method",
                     value:
                       // Only meaningful while on a paid plan (a refunded old payment would mislead).
-                      priceOf(sub?.planName || "free") > 0 && invoices.length > 0
+                      isPaidPlan && invoices.length > 0
                         ? `via ${providerLabel(invoices[0].paymentMethod)}`
                         : "N/A",
                     bg: "bg-purple-50 text-purple-600",
@@ -1022,7 +973,7 @@ export default function BillingSub() {
                 ))}
               </div>
 
-              {priceOf(sub?.planName || "free") === 0 ? null : !isCancelled ? (
+              {!isPaidPlan ? null : !isCancelled ? (
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={handleCancel}
@@ -1062,109 +1013,54 @@ export default function BillingSub() {
           )}
         </div>
 
-        {/* Available Plans */}
+        {/* Change plan */}
         <div className="bg-white border border-gray-300 rounded-2xl p-6">
-          <h2 className="text-base font-bold text-gray-900">Available Plans</h2>
+          <h2 className="text-base font-bold text-gray-900">Plans</h2>
           <p className="text-md text-gray-700 mb-5 mt-0.5">
-            Choose the plan that fits your needs
+            Choose Home or Business and the number of computers to cover
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {plans.map((plan) => {
-              const isCurrent = sub?.planName === plan.name;
-              const isCurrentDeactivated = isCurrent && isWithinCancelledPeriod;
-              const isDowngrade =
-                priceOf(plan.name) < priceOf(sub?.planName || "free");
+          <div className="max-w-md">
+            <PlanPicker plans={plans} value={choice} onChange={setChoice} />
+            {(() => {
+              const isCurrent = !!target && sub?.planName === target.name && (sub.computers || 1) === target.computers;
               const isRenewable = isCurrent && canRenewCurrent;
+              // A smaller plan can be chosen when the current one is up for renewal.
+              const isDowngrade = !!target && !isCurrent && target.price < currentAmount && !canRenewCurrent;
               const isDisabled =
-                (isCurrent &&
-                  !isRenewable &&
-                  (sub?.status === "active" || isWithinCancelledPeriod)) ||
-                isDowngrade;
-
+                !target ||
+                isDowngrade ||
+                (isCurrent && !isRenewable && (sub?.status === "active" || isWithinCancelledPeriod));
               return (
-                <div
-                  key={plan.name}
-                  className={`relative p-5 rounded-2xl border-2 transition-all ${isCurrent && !isCancelled
-                    ? "border-green-500 bg-green-50/30"
-                    : isCurrent && isCancelled
-                      ? "border-amber-300 bg-amber-50/20"
-                      : "border-gray-300 bg-white hover:border-gray-300"
-                    }`}
-                >
-                  {isCurrent && sub?.status === "active" && (
-                    <span className="absolute top-3 right-3 px-2 py-0.5 bg-green-500 text-white text-[10px] font-bold rounded-full">
-                      Current
-                    </span>
-                  )}
-                  {isCurrentDeactivated && (
-                    <span className="absolute top-3 right-3 px-2 py-0.5 bg-red-500 text-white text-[10px] font-bold rounded-full">
-                      Deactivated
-                    </span>
-                  )}
-                  {isCurrent && isCancelled && !isWithinCancelledPeriod && (
-                    <span className="absolute top-3 right-3 px-2 py-0.5 bg-amber-500 text-white text-[10px] font-bold rounded-full">
-                      Cancelled
-                    </span>
-                  )}
-
-                  <div
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gradient-to-r ${plan.color} text-white text-xs font-semibold mb-3`}
-                  >
-                    {plan.label}
-                  </div>
-                  <div className="flex items-baseline gap-1 mb-4">
-                    <span className="text-2xl font-bold text-gray-900">
-                      {plan.display}
-                    </span>
-                    <span className="text-xs text-gray-400">{plan.period}</span>
-                  </div>
-                  <ul className="space-y-2 mb-5">
-                    {plan.features.map((f) => (
-                      <li
-                        key={f}
-                        className="flex items-start gap-2 text-xs text-gray-600"
-                      >
-                        <span className="text-green-500 mt-0.5 flex-shrink-0">
-                          <CheckIcon />
-                        </span>
-                        {f}
-                      </li>
-                    ))}
-                  </ul>
+                <>
                   <button
                     disabled={isDisabled || isPausedByAdmin}
-                    title={
-                      isPausedByAdmin
-                        ? "Disabled by admin"
-                        : isDowngrade
-                          ? "Downgrading isn't available"
-                          : ""
-                    }
                     onClick={() => {
-                      if (isDisabled || isPausedByAdmin) return;
-                      handlePlanActionClick(plan);
+                      if (isDisabled || isPausedByAdmin || !target) return;
+                      setWizardPlan(target);
                     }}
-                    className={`w-full py-2.5 rounded-xl text-sm font-semibold transition-all ${isPausedByAdmin || isDisabled
+                    className={`mt-4 w-full py-2.5 rounded-xl text-sm font-semibold transition-all ${isPausedByAdmin || isDisabled
                       ? "bg-gray-100 text-gray-400 cursor-not-allowed"
                       : "bg-green-500 hover:bg-green-600 text-white"
                       }`}
                   >
                     {isPausedByAdmin
                       ? "Paused by admin"
-                      : isDowngrade
-                        ? "Downgrade unavailable"
-                        : isRenewable
+                      : isRenewable
                         ? "Renew"
-                        : isCurrent &&
-                          (sub?.status === "active" || isWithinCancelledPeriod)
+                        : isCurrent && (sub?.status === "active" || isWithinCancelledPeriod)
                           ? "Current Plan"
-                          : isCancelled
-                            ? "Reactivate"
-                            : "Upgrade"}
+                          : target
+                            ? `Switch to ${target.label}`
+                            : "Choose a plan"}
                   </button>
-                </div>
+                  {isDowngrade && (
+                    <p className="mt-2 text-xs text-gray-500">
+                      This costs less than your current plan. You can switch to it when your current plan is up for renewal.
+                    </p>
+                  )}
+                </>
               );
-            })}
+            })()}
           </div>
         </div>
 
@@ -1204,7 +1100,8 @@ export default function BillingSub() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-gray-900">
-                      {inv.subscription?.plan?.name || "Plan"} Plan – Monthly
+                      {planLabel(inv.planName || inv.subscription?.plan?.name, plans) || "Plan"}
+                      {inv.computers ? ` · ${computersText(inv.computers)}` : ""} – Monthly
                     </p>
                     <p className="text-xs text-gray-400">
                       {inv.invoiceNumber ||

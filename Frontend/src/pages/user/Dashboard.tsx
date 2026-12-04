@@ -8,52 +8,7 @@ import {
 } from "../../services/user/dashboard.service";
 import { getOnboarding, startOnboarding, type OnboardingState } from "../../services/user/onboarding.service";
 import { BOOK_A_CALL_URL } from "../../utils/links";
-
-const PLANS = [
-  {
-    name: "free" as const,
-    label: "Free",
-    price: 0,
-    display: "$0",
-    period: "forever",
-    color: "from-slate-400 to-slate-500",
-    features: [
-      "1 Device monitoring",
-      "Basic support",
-      "Self-help tools",
-      "Community access",
-    ],
-  },
-  {
-    name: "pro" as const,
-    label: "Pro",
-    price: 49.99,
-    display: "$49.99",
-    period: "/month",
-    color: "from-emerald-400 to-green-500",
-    features: [
-      "5 Devices monitoring",
-      "Priority support – 10 hrs",
-      "Antivirus services",
-      "RMM included",
-    ],
-  },
-  {
-    name: "enterprise" as const,
-    label: "Enterprise",
-    price: 149.99,
-    display: "$149.99",
-    period: "/month",
-    color: "from-violet-500 to-purple-600",
-    features: [
-      "Unlimited devices",
-      "24/7 dedicated support",
-      "Full antivirus suite",
-      "Advanced RMM",
-      "Custom integrations",
-    ],
-  },
-];
+import { planLabel } from "../../utils/plans";
 
 const CheckIcon = ({ size = 13 }: { size?: number }) => (
   <svg
@@ -308,7 +263,7 @@ export default function Dashboard() {
         ? [{ title: "Onboarding", desc: "Set up your computer, or book a technician" }]
         : [];
 
-  const currentPlan = PLANS.find((p) => p.name === sub?.planName) || PLANS[0];
+  const currentPlan = { label: sub?.planLabel || planLabel(sub?.planName) || "Free" };
 
   // ── Derive real support usage from API response ─────────────────────────────
   const supportUsage = sub?.supportUsage;
@@ -639,13 +594,7 @@ export default function Dashboard() {
                     <UsageBar
                       label="Support hours used"
                       used={0}
-                      total={
-                        sub?.planName === "pro"
-                          ? 10
-                          : sub?.planName === "free"
-                            ? 1
-                            : 1
-                      }
+                      total={1}
                       unit="hrs"
                       color="bg-gray-900"
                     />

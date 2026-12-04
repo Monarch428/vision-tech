@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { Plan } from "../../utils/plans";
 import Cookies from "js-cookie";
 import { clearCache } from "../../hooks/useCacheStorage";
 
@@ -145,10 +146,11 @@ export const downloadInvoice = async (
 
 // PayPal
 
-// The server looks up the plan price; the client only names the plan.
-export const createPaypalOrder = async (planName: string) => {
+// The server works out the price; the client only names the plan and the number of computers.
+export const createPaypalOrder = async (planName: string, computers: number) => {
   const response = await API.post("/payments/paypal/create-order", {
     planName,
+    computers,
   });
 
   return response.data;
@@ -163,8 +165,8 @@ export const capturePaypalOrder = async (orderId: string) => {
 };
 // Stripe Checkout: the server prices the plan and returns Stripe's hosted page URL.
 // returnTo "onboarding" brings a new customer back to the setup page instead of Billing.
-export const createStripeCheckout = async (planName: string, returnTo?: "onboarding"): Promise<{ url: string }> => {
-  const response = await API.post("/payments/stripe/checkout", { planName, returnTo });
+export const createStripeCheckout = async (planName: string, computers: number, returnTo?: "onboarding"): Promise<{ url: string }> => {
+  const response = await API.post("/payments/stripe/checkout", { planName, computers, returnTo });
   return response.data;
 };
 
@@ -175,7 +177,7 @@ export const confirmStripePayment = async (sessionId: string) => {
 };
 
 // Public price list from the server (the only source of truth for prices).
-export const getPlans = async (): Promise<{ name: string; price: number; billingCycle: string; features?: string[] }[]> => {
+export const getPlans = async (): Promise<Plan[]> => {
   const response = await API.get("/plans");
   return response.data.plans;
 };

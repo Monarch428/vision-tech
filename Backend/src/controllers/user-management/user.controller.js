@@ -319,9 +319,7 @@ const updateUser = async (req, res) => {
     // PLAN DEVICE LIMIT
     // ------------------------------------
 
-    const plan = (existingUser.plan || 'free').toLowerCase();
-
-    const deviceLimit = getDeviceLimit(plan);
+    const deviceLimit = getDeviceLimit(existingUser);
 
     // ------------------------------------
     // DEVICE NAMES
@@ -340,11 +338,7 @@ const updateUser = async (req, res) => {
         return res.status(400).json({
           success: false,
           message:
-            plan === 'enterprise'
-              ? 'Invalid device limit'
-              : `${plan} plan allows maximum ${deviceLimit} device${
-                  deviceLimit > 1 ? 's' : ''
-                }.`,
+            `Your plan covers ${deviceLimit} computer${deviceLimit > 1 ? 's' : ''}.`,
         });
       }
 
@@ -368,11 +362,7 @@ const updateUser = async (req, res) => {
         return res.status(400).json({
           success: false,
           message:
-            plan === 'enterprise'
-              ? 'Invalid device limit'
-              : `${plan} plan allows maximum ${deviceLimit} device${
-                  deviceLimit > 1 ? 's' : ''
-                }.`,
+            `Your plan covers ${deviceLimit} computer${deviceLimit > 1 ? 's' : ''}.`,
         });
       }
 

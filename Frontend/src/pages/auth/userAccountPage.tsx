@@ -4,6 +4,8 @@ import Cookies from "js-cookie";
 import BrandLogo from "../../components/BrandLogo";
 import { registerUser, verifyOtp, resendOtp } from "../../services/auth/auth.service";
 import { getPlans } from "../../services/user/billingSub.service";
+import PlanPicker from "../../components/PlanPicker";
+import { choiceFromQuery, tierFor, type Plan, type PlanChoice } from "../../utils/plans";
 
 interface FormState {
     name: string;
@@ -12,9 +14,7 @@ interface FormState {
     confirmPassword: string;
 }
 
-type PlanOption = { name: string; price: number; billingCycle: string; features?: string[] };
 // Same display names as Billing & Subscription.
-const PLAN_LABELS: Record<string, string> = { pro: "Plus", enterprise: "Complete" };
 
 type FieldErrors = Partial<Record<keyof FormState, string>>;
 type Step = "form" | "otp";
@@ -64,16 +64,15 @@ export default function CreateAccountPage() {
 
     // ── Plan choice: signing up is for a paid NVT Essentials plan ───────────
     const [searchParams] = useSearchParams();
-    const [plans, setPlans] = useState<PlanOption[]>([]);
-    const [planName, setPlanName] = useState(searchParams.get("plan") || "pro");
+    const [plans, setPlans] = useState<Plan[]>([]);
+    // Starts from the plan in the link (?plan=…&computers=…) until the customer picks.
+    const [picked, setChoice] = useState<PlanChoice | null>(null);
+    const choice = picked ?? choiceFromQuery(searchParams, plans);
+    const tier = tierFor(plans, choice);
 
     useEffect(() => {
         getPlans()
-            .then((list) => {
-                const paid = list.filter((plan) => plan.price > 0);
-                setPlans(paid);
-                setPlanName((current) => (paid.some((plan) => plan.name === current) ? current : paid[0]?.name || current));
-            })
+            .then(setPlans)
             .catch(() => setErrorMessage("We couldn't load the plans. Please refresh the page."));
     }, []);
 
@@ -121,7 +120,8 @@ export default function CreateAccountPage() {
                 email: formData.email.trim(),
                 password: formData.password,
                 source: "usercreated",
-                planName,
+                planName: tier?.name,
+                computers: choice.computers,
             });
 
             if (res?.requiresOtp) {
@@ -230,41 +230,7 @@ export default function CreateAccountPage() {
                                     <legend className="block mb-1 text-xs sm:text-sm font-semibold text-black">
                                         Your NVT Essentials plan
                                     </legend>
-                                    <div className="space-y-2">
-                                        {plans.map((plan) => (
-                                            <label
-                                                key={plan.name}
-                                                className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
-                                                    planName === plan.name ? "border-green-500 bg-green-50" : "border-gray-200 bg-white hover:border-gray-300"
-                                                }`}
-                                            >
-                                                <input
-                                                    type="radio"
-                                                    name="plan"
-                                                    value={plan.name}
-                                                    checked={planName === plan.name}
-                                                    onChange={() => setPlanName(plan.name)}
-                                                    className="mt-0.5 accent-green-600"
-                                                />
-                                                <span className="flex-1 min-w-0">
-                                                    <span className="flex items-baseline justify-between gap-2">
-                                                        <span className="text-xs sm:text-sm font-semibold text-black">
-                                                            {PLAN_LABELS[plan.name] || plan.name}
-                                                        </span>
-                                                        <span className="text-xs sm:text-sm font-semibold text-black">
-                                                            ${plan.price.toFixed(2)}
-                                                            <span className="font-normal text-gray-500">/month</span>
-                                                        </span>
-                                                    </span>
-                                                    {!!plan.features?.length && (
-                                                        <span className="block mt-0.5 text-[11px] xs:text-xs text-gray-500">
-                                                            {plan.features.join(" · ")}
-                                                        </span>
-                                                    )}
-                                                </span>
-                                            </label>
-                                        ))}
-                                    </div>
+                                    <PlanPicker plans={plans} value={choice} onChange={setChoice} />
                                 </fieldset>
 
                                 {/* Full Name */}
@@ -349,7 +315,7 @@ export default function CreateAccountPage() {
                                 {/* Submit */}
                                 <button
                                     type="submit"
-                                    disabled={loading || !plans.length}
+                                    disabled={loading || !tier}
                                     className="
                     w-full rounded-xl bg-green-500 font-semibold text-white
                     h-7 text-sm xs:h-10 sm:h-10

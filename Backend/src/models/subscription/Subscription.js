@@ -20,6 +20,12 @@ const subscriptionSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Computers covered; `amount` is the plan's price per computer times this.
+    computers: {
+      type: Number,
+      default: 1,
+    },
+
     amount: {
       type: Number,
       required: true,

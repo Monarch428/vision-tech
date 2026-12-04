@@ -55,6 +55,7 @@ import {
 
 import logo from "../../assets/logo.png";
 import { getPlans } from "../../services/user/billingSub.service";
+import { money, rangeText, type Plan, type PlanCategory } from "../../utils/plans";
 import visionLogo from "../../../../Frontend/public/vision-tech-logo.png";
 
 // Nav links now carry the section id they should scroll to, so every
@@ -113,7 +114,7 @@ const faqItems = [
     {
         question: "What is RMM and which plans include it?",
         answer:
-            "RMM (Remote Monitoring & Management) keeps a live eye on device health, and alerts you to issues in real time. It's included starting with the Managed Pro plan, covering up to 25 devices.",
+            "RMM (Remote Monitoring & Management) keeps a live eye on device health, and alerts you to issues in real time. It's included in every NVT Essentials Home and Business plan, for each computer you cover.",
     },
     {
         question: "How secure is my data on the NVT Essentials platform?",
@@ -392,40 +393,22 @@ const integrationOrbits = [
 ];
 
 // --- Pricing section data ---
-// Prices are not kept here: they are loaded from the server (GET /plans), the
-// same list the sign-up and billing pages charge from.
-const pricingPlans = [
+// Tiers and prices are not kept here: they are loaded from the server
+// (GET /plans), the same list the sign-up and billing pages charge from.
+const pricingGroups: { category: PlanCategory; title: string; includes: string; note?: string; highlight: boolean }[] = [
     {
-        name: "Plus",
-        plan: "pro",
-        description: "Full security coverage with priority support access.",
-        cta: "Get Started",
-        highlight: true,
-        badge: "Most Popular",
-        features: [
-            "Everything in Basic",
-            "Antivirus setup & management",
-            "Priority support queue",
-            "Security assistance team",
-            "10 support hours/month",
-            "Diagnostic log uploads",
-        ],
+        category: "home",
+        title: "NVT Essentials Home Plans",
+        includes: "Includes remote monitoring and management, antivirus, and file backup, plus 1 hour of remote support.",
+        highlight: false,
     },
     {
-        name: "Complete",
-        plan: "enterprise",
-        description: "Complete IT operations with full RMM monitoring.",
-        cta: "Contact Sales",
-        highlight: false,
-        features: [
-            "Everything in Security Plus",
-            "RMM device monitoring (up to 25)",
-            "Real-time health alerts",
-            "Historical metric reports",
-            "Unlimited support hours",
-            "Advanced audit logging",
-            "Dedicated account admin",
-        ],
+        category: "business",
+        title: "NVT Essentials Business Plans",
+        includes:
+            "Includes remote monitoring and management, antivirus, file backup, and 2 hours of remote support per computer per month, pooled across your business.",
+        note: "*Support hours do not roll over.",
+        highlight: true,
     },
 ];
 
@@ -452,11 +435,11 @@ const legalLinks = [
 const NvtEssentialsPlatformLandingPage: React.FC = () => {
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const [activeModule, setActiveModule] = useState(platformModules[0].label);
-    const [planPrices, setPlanPrices] = useState<Record<string, number>>({});
+    const [plans, setPlans] = useState<Plan[]>([]);
 
     useEffect(() => {
         getPlans()
-            .then((list) => setPlanPrices(Object.fromEntries(list.map((plan) => [plan.name, plan.price]))))
+            .then(setPlans)
             .catch(() => undefined);
     }, []);
 
@@ -722,7 +705,7 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                                     </p>
 
                                     <div className="flex items-center justify-between mt-4">
-                                        <p className="text-sm font-semibold">Pro Plan</p>
+                                        <p className="text-sm font-semibold">Family Plan</p>
                                         <span className="text-[10px] bg-emerald-50 text-emerald-600 font-medium px-2 py-0.5 rounded-full">
                                             Active
                                         </span>
@@ -1333,72 +1316,62 @@ const NvtEssentialsPlatformLandingPage: React.FC = () => {
                     </h2>
 
                     <p className="mt-2 sm:mt-5 text-slate-600 leading-relaxed">
-                        Start with what you need. Upgrade as your IT requirements grow.
+                        Home or Business, priced per computer per month.
                     </p>
                 </div>
 
                 {/* Plan cards */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 sm:mt-12 items-stretch max-w-4xl mx-auto">
-                    {pricingPlans.map(({ name, plan, description, cta, highlight, badge, features }) => {
-                        const price = planPrices[plan];
-                        const displayPrice = price === undefined ? "—" : `$${price.toFixed(2)}`;
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 sm:mt-12 items-stretch max-w-5xl mx-auto">
+                    {pricingGroups.map(({ category, title, includes, note, highlight }) => (
+                        <div
+                            key={category}
+                            className={`rounded-2xl p-6 flex flex-col h-full ${highlight
+                                ? "bg-green-600 text-white shadow-lg shadow-green-200/50 sm:shadow-2xl sm:shadow-green-200"
+                                : "bg-white border border-slate-200"
+                                }`}
+                        >
+                            <h3 className={`font-bold text-lg ${highlight ? "text-white" : "text-slate-900"}`}>{title}</h3>
+                            <p className={`mt-1.5 text-xs ${highlight ? "text-emerald-50" : "text-slate-500"}`}>Monthly pricing</p>
 
-                        return (
-                            <div
-                                key={name}
-                                className={`relative rounded-2xl p-6 flex flex-col h-full ${highlight
-                                    ? "bg-green-600 text-white shadow-lg shadow-green-200/50 sm:shadow-2xl sm:shadow-green-200"
-                                    : "bg-white border border-slate-200"
+                            <ul className="mt-5 flex-1 space-y-3">
+                                {plans.filter((plan) => plan.category === category).map((plan) => (
+                                    <li
+                                        key={plan.name}
+                                        className={`flex items-baseline justify-between gap-4 border-b pb-3 ${highlight ? "border-white/25" : "border-slate-100"}`}
+                                    >
+                                        <span>
+                                            <span className={`block text-sm font-semibold ${highlight ? "text-white" : "text-slate-900"}`}>{plan.label}</span>
+                                            <span className={`block text-xs ${highlight ? "text-green-50" : "text-slate-500"}`}>{rangeText(plan)}</span>
+                                        </span>
+                                        <span className={`shrink-0 text-right text-sm font-semibold ${highlight ? "text-white" : "text-slate-900"}`}>
+                                            {plan.custom ? "Custom pricing" : (
+                                                <>
+                                                    <span className="text-2xl font-bold tracking-tight">{money(plan.price)}</span>
+                                                    {plan.maxComputers === 1 ? "" : " each"}
+                                                </>
+                                            )}
+                                        </span>
+                                    </li>
+                                ))}
+                                {!plans.length && (
+                                    <li className={`text-sm ${highlight ? "text-green-50" : "text-slate-500"}`}>Loading prices…</li>
+                                )}
+                            </ul>
+
+                            <p className={`mt-5 text-sm leading-relaxed ${highlight ? "text-green-50" : "text-slate-700"}`}>{includes}</p>
+                            {note && <p className={`mt-2 text-xs ${highlight ? "text-green-100" : "text-slate-500"}`}>{note}</p>}
+
+                            <Link
+                                to={`/new-user?plan=${category}`}
+                                className={`w-full mt-6 flex items-center justify-center text-sm font-semibold px-4 py-2.5 rounded-lg border transition-colors ${highlight
+                                    ? "bg-white text-green-600 border-white hover:bg-green-50"
+                                    : "text-green-600 border-green-600 hover:bg-green-50"
                                     }`}
                             >
-                                {badge && (
-                                    <span className="absolute top-6 right-6 text-[10px] font-semibold bg-slate-900 text-white px-3 py-1 rounded-full">
-                                        {badge}
-                                    </span>
-                                )}
-
-                                <h3 className={`font-bold text-lg ${highlight ? "text-white" : "text-slate-900"}`}>
-                                    {name}
-                                </h3>
-                                <p className={`mt-1.5 text-xs leading-relaxed ${highlight ? "text-emerald-50" : "text-slate-500"}`}>
-                                    {description}
-                                </p>
-
-                                <div className="mt-6 flex items-end gap-1">
-                                    <span className={`text-4xl font-bold tracking-tight ${highlight ? "text-white" : "text-slate-900"}`}>
-                                        {displayPrice}
-                                    </span>
-                                    <span className={`text-sm mb-1 ${highlight ? "text-emerald-100" : "text-slate-400"}`}>
-                                        /mo
-                                    </span>
-                                </div>
-
-                                <div className="mt-6 space-y-3 flex-1">
-                                    {features.map((feature) => (
-                                        <div key={feature} className="flex items-start gap-2.5">
-                                            <CheckCircle2
-                                                className={`w-4 h-4 mt-0.5 shrink-0 ${highlight ? "text-white" : "text-green-500"
-                                                    }`}
-                                            />
-                                            <span className={`text-sm ${highlight ? "text-green-50" : "text-slate-700"}`}>
-                                                {feature}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-
-                                <Link
-                                    to={`/new-user?plan=${plan}`}
-                                    className={`w-full mt-8 flex items-center justify-center text-sm font-semibold px-4 py-2.5 rounded-lg border transition-colors ${highlight
-                                        ? "bg-white text-green-600 border-white hover:bg-green-50"
-                                        : "text-green-600 border-green-600 hover:bg-green-50"
-                                        }`}
-                                >
-                                    {cta}
-                                </Link>
-                            </div>
-                        );
-                    })}
+                                Get Started
+                            </Link>
+                        </div>
+                    ))}
                 </div>
 
                 {/* Add-ons note */}

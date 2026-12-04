@@ -62,6 +62,7 @@ export interface RegisterPayload {
   password: string;
   source?: 'usercreated';
   planName?: string;
+  computers?: number;
   deviceName?: string[];
   serialNumber?: string[];
 }

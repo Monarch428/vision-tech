@@ -21,7 +21,7 @@ let t, a, b, viewer, outsider;
 
 const makeCustomer = async (email, { paid = true } = {}) => {
   const user = await AuthUser.create({ name: email, email, password: 'Start@12345', role: 'user', isActive: true });
-  if (paid) await activatePlan({ userId: user._id, plan: await Plan.findOne({ name: 'pro' }) });
+  if (paid) await activatePlan({ userId: user._id, plan: await Plan.findOne({ name: 'home-starter' }) });
   const token = (await t.request('POST', '/auth/login', { body: { email, password: 'Start@12345' } })).body.token;
   return { id: String(user._id), token };
 };

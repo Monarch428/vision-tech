@@ -6,6 +6,7 @@ const FileBackupSchedule = require('../models/backup/FileBackupSchedule');
 const SupportRequest = require('../models/support/SupportRequest');
 const { isStaff } = require('../middleware/auth.middleware');
 const { sendWelcome } = require('./paymentNotifications');
+const { planLabel } = require('./plans');
 
 // New customers sign up, pay, and only then reach anything technical:
 //   register → payment → choose self-service or a technician → setup steps.
@@ -52,6 +53,7 @@ const getOnboardingState = async (userId) => {
     paid: isPaid(user),
     plan: user.plan,
     selectedPlan: ob.selectedPlan,
+    selectedComputers: ob.selectedComputers || null,
     method: ob.method || null,
     steps,
     technician: ticket
@@ -68,7 +70,7 @@ const markOnboardingPaid = async (userId, plan) => {
     { _id: userId, 'onboarding.required': true, 'onboarding.paidAt': null },
     { $set: { 'onboarding.paidAt': new Date() } }
   );
-  if (modifiedCount) sendWelcome(userId, plan.name); // best effort, not awaited
+  if (modifiedCount) sendWelcome(userId, planLabel(plan)); // best effort, not awaited
 };
 
 // Installers are only handed out once a new customer has paid.

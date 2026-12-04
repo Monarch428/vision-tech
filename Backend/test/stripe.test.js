@@ -24,8 +24,8 @@ stripe.checkout.sessions.retrieve = async (id) => {
 
 const paidSession = (id, userId, overrides = {}) => ({
   id, object: 'checkout.session', status: 'complete', payment_status: 'paid', currency: 'usd',
-  amount_total: 4999, payment_intent: `pi_${id}`, client_reference_id: userId,
-  metadata: { userId, planName: 'pro' }, ...overrides,
+  amount_total: 4500, payment_intent: `pi_${id}`, client_reference_id: userId,
+  metadata: { userId, planName: 'home-starter' }, ...overrides,
 });
 
 let t;
@@ -53,12 +53,12 @@ const sendWebhook = async (session, secret = process.env.STRIPE_WEBHOOK_SECRET) 
 
 test('checkout is priced by the server', async () => {
   assert.equal((await t.request('POST', '/payments/stripe/checkout', { token: t.tokens.user, body: { planName: 'free' } })).status, 400);
-  const res = await t.request('POST', '/payments/stripe/checkout', { token: t.tokens.user, body: { planName: 'pro', amount: 1 } });
+  const res = await t.request('POST', '/payments/stripe/checkout', { token: t.tokens.user, body: { planName: 'home-starter', amount: 1 } });
   assert.equal(res.status, 200);
   assert.match(res.body.url, /^https:\/\/checkout\.stripe\.test\//);
-  assert.equal(created[0].line_items[0].price_data.unit_amount, 4999);
+  assert.equal(created[0].line_items[0].price_data.unit_amount, 4500);
   assert.equal(created[0].metadata.userId, t.ids.user);
-  assert.equal(created[0].metadata.planName, 'pro');
+  assert.equal(created[0].metadata.planName, 'home-starter');
 });
 
 test('an unpaid session does not activate anything', async () => {
@@ -83,8 +83,8 @@ test('a paid session activates the plan once, even if confirmed twice', async ()
   sessions.set('cs_paid', paidSession('cs_paid', t.ids.user));
   const first = await confirm('cs_paid');
   assert.equal(first.status, 200);
-  assert.equal(first.body.subscription.planName, 'pro');
-  assert.equal(await userPlan(), 'pro');
+  assert.equal(first.body.subscription.planName, 'home-starter');
+  assert.equal(await userPlan(), 'home-starter');
   const renewal = (await Subscription.findOne({ user: t.ids.user }).lean()).nextRenewalDate;
 
   const second = await confirm('cs_paid');
@@ -100,7 +100,7 @@ test('the webhook verifies signatures and does not double-activate', async () =>
   assert.equal(await userPlan(), 'free');
 
   assert.equal(await sendWebhook(session), 200);
-  assert.equal(await userPlan(), 'pro');
+  assert.equal(await userPlan(), 'home-starter');
   sessions.set('cs_hook', session);
   assert.equal((await confirm('cs_hook')).body.alreadyProcessed, true);
   assert.equal(await Payment.countDocuments({ user: t.ids.user, paymentMethod: 'stripe' }), 1);

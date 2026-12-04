@@ -884,10 +884,10 @@ export default function RMM() {
 
       {limit && linked && (
         <p className="mt-4 text-sm text-gray-600">
-          <span className="font-semibold capitalize">{limit.plan}</span> plan: {limit.used} of{" "}
+          <span className="font-semibold">{limit.plan}</span> plan: {limit.used} of{" "}
           {limit.max ?? "unlimited"} device{limit.max === 1 ? "" : "s"} used
           {limit.max !== null && limit.used >= limit.max && (
-            <span className="text-amber-700"> · Remove a device or upgrade your plan to add another.</span>
+            <span className="text-amber-700"> · Remove a device or change your plan to add another.</span>
           )}
         </p>
       )}

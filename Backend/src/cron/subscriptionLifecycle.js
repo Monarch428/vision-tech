@@ -4,6 +4,7 @@ const Plan = require('../models/subscription/Plan');
 const UserManagement = require('../models/user-management/User');
 const { activatePlan } = require('../utils/planActivation');
 const { describeLimit } = require('../utils/planLimits');
+const { planLabel } = require('../utils/plans');
 const { enforceDeviceLimit } = require('./rmmDeviceSync');
 const sendEmail = require('../utils/sendEmail');
 const systemLogger = require('../utils/systemLogger');
@@ -39,7 +40,7 @@ const runSubscriptionLifecycle = async (now = new Date()) => {
     status: { $in: ['active', 'cancelled'] },
     nextRenewalDate: { $lt: now },
     graceUntil: null,
-  }).populate('plan', 'name');
+  }).populate('plan', 'name label');
 
   for (const sub of ended) {
     const graceUntil = new Date(now.getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000);
@@ -54,10 +55,10 @@ const runSubscriptionLifecycle = async (now = new Date()) => {
       module: 'subscriptions',
     });
     await emailCustomer(sub.user, 'Your Vision Tech plan has ended',
-      `<p>Your <strong>${sub.plan?.name}</strong> plan has ended. Your devices stay monitored until
+      `<p>Your <strong>${planLabel(sub.plan)}</strong> plan has ended. Your devices stay monitored until
        <strong>${graceUntil.toDateString()}</strong>.</p>
        <p>Renew before then to keep your current plan. Otherwise your account moves to the Free plan
-       (${describeLimit('free')}).</p>`);
+       (${describeLimit({ plan: 'free' })}).</p>`);
   }
 
   // 2. Grace period over → move to the Free plan and re-check device limits.
@@ -65,7 +66,7 @@ const runSubscriptionLifecycle = async (now = new Date()) => {
     plan: { $in: paidPlanIds },
     status: 'expired',
     graceUntil: { $ne: null, $lt: now },
-  }).populate('plan', 'name');
+  }).populate('plan', 'name label');
 
   for (const sub of graceOver) {
     if (!freePlan) break;
@@ -79,10 +80,10 @@ const runSubscriptionLifecycle = async (now = new Date()) => {
       module: 'subscriptions',
     });
     await emailCustomer(sub.user, 'Your Vision Tech account is now on the Free plan',
-      `<p>Your grace period has ended and your account is now on the Free plan (${describeLimit('free')}).</p>
+      `<p>Your grace period has ended and your account is now on the Free plan (${describeLimit({ plan: 'free' })}).</p>
        <p>Devices above that limit are no longer covered. Upgrade any time from Billing.</p>`);
 
-    const user = await UserManagement.findById(sub.user).select('name email plan rmm').lean();
+    const user = await UserManagement.findById(sub.user).select('name email plan computers rmm').lean();
     if (user?.rmm?.siteId) await enforceDeviceLimit(user);
   }
 

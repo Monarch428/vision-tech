@@ -16,6 +16,7 @@ export default function Profile() {
     name: "",
     email: "",
     plan: "free",
+    computers: 1,
   });
 
   const [deviceNames, setDeviceNames] = useState<string[]>([]);
@@ -77,6 +78,7 @@ export default function Profile() {
         name: data.name,
         email: data.email,
         plan: data.plan ?? "free",
+        computers: data.computers ?? 1,
       });
       setDeviceNames(data.deviceNames ?? []);
       setSerialNumbers(data.serialNumbers ?? []);
@@ -104,7 +106,7 @@ export default function Profile() {
       return Infinity;
 
     default:
-      return 1;
+      return user.computers || 1;
   }
 };
 
@@ -128,7 +130,7 @@ const deviceLimit = getDeviceLimit();
     fail(
       user.plan === "enterprise"
         ? "Unable to add device."
-        : `Your ${user.plan} plan allows maximum ${deviceLimit} device${
+        : `Your plan covers a maximum of ${deviceLimit} device${
             deviceLimit > 1 ? "s" : ""
           }.`
     );
@@ -170,7 +172,7 @@ const deviceLimit = getDeviceLimit();
     fail(
       user.plan === "enterprise"
         ? "Unable to add serial number."
-        : `Your ${user.plan} plan allows maximum ${deviceLimit} device${
+        : `Your plan covers a maximum of ${deviceLimit} device${
             deviceLimit > 1 ? "s" : ""
           }.`
     );
@@ -217,7 +219,7 @@ const deviceLimit = getDeviceLimit();
     }
 
     if (deviceNames.length >= deviceLimit || serialNumbers.length >= deviceLimit) {
-      setDeviceIdentityMessage(`Your ${user.plan} plan has reached its ${deviceLimit} device limit. Remove a device before importing another.`);
+      setDeviceIdentityMessage(`Your plan has reached its ${deviceLimit} device limit. Remove a device before importing another.`);
       return;
     }
 
@@ -256,7 +258,7 @@ const deviceLimit = getDeviceLimit();
 
     if (finalDeviceNames.length > deviceLimit) {
   fail(
-    `Your ${user.plan} plan allows maximum ${deviceLimit} device${
+    `Your plan covers a maximum of ${deviceLimit} device${
       deviceLimit > 1 ? "s" : ""
     }.`
   );
@@ -265,7 +267,7 @@ const deviceLimit = getDeviceLimit();
 
 if (finalSerialNumbers.length > deviceLimit) {
   fail(
-    `Your ${user.plan} plan allows maximum ${deviceLimit} device${
+    `Your plan covers a maximum of ${deviceLimit} device${
       deviceLimit > 1 ? "s" : ""
     }.`
   );
@@ -428,7 +430,7 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
          <p className="mt-1.5 text-xs text-gray-500">
   {user.plan?.toLowerCase() === "enterprise"
     ? "Enterprise plan — unlimited devices."
-    : `${user.plan} plan — ${deviceNames.length}/${deviceLimit} devices registered.`}
+    : `${deviceNames.length}/${deviceLimit} devices registered.`}
 </p>
 
           {showDeviceHelp && (
@@ -536,7 +538,7 @@ if (finalDeviceNames.length !== finalSerialNumbers.length) {
           <p className="mt-1.5 text-xs text-gray-500">
   {user.plan?.toLowerCase() === "enterprise"
     ? "Enterprise plan — unlimited devices."
-    : `${user.plan} plan — ${serialNumbers.length}/${deviceLimit} serial numbers registered.`}
+    : `${serialNumbers.length}/${deviceLimit} serial numbers registered.`}
 </p>
 
           {showServiceHelp && (

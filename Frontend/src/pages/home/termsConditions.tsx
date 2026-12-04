@@ -28,8 +28,7 @@ const sections = [
     {
         heading: "3. Subscriptions & Billing",
         list: [
-            "Plans are billed on a monthly or yearly basis through our payment processors, Stripe and Razorpay",
-            "Yearly billing is offered at a discount compared to monthly billing, as displayed at checkout",
+            "Plans are priced per computer and paid one month at a time through our payment processors, Stripe and PayPal",
             "You may upgrade, downgrade, or cancel your subscription at any time; changes take effect at the start of your next billing cycle",
             "Additional support hours, monitored devices, and advanced reporting may be purchased as à la carte add-ons and will be billed alongside your subscription",
             "Fees are non-refundable except as required by law or as otherwise stated at the time of purchase",
@@ -37,7 +36,7 @@ const sections = [
     },
     {
         heading: "4. Plan Tiers",
-        text: "We offer multiple plan tiers (e.g., Basic Support, Security Plus, Managed Pro), each with different feature sets, support hour allotments, and device limits, as described on our pricing page. Features available to you depend on your active plan.",
+        text: "We offer NVT Essentials Home and Business plans, with tiers set by the number of computers covered. Each has its own price per computer and support hour allotment, as described on our pricing page. Features available to you depend on your active plan.",
     },
     {
         heading: "5. Acceptable Use",

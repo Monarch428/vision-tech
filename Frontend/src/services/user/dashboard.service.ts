@@ -40,7 +40,9 @@ export interface Subscription {
   _id: string;
   sub_id: string;
   user: string;
-  planName: "free" | "pro" | "enterprise";
+  planName: string;
+  planLabel?: string;
+  computers?: number;
   status: "active" | "paused" | "expired" | "cancelled";
   startDate: string;
   endDate: string | null;

@@ -6,6 +6,7 @@ const tacticalService = require('../services/tacticalRmm.service');
 const storage = require('./backupStorage');
 const { assertSiteWritable } = require('./rmmTenancy');
 const { getBackupLimit } = require('./planLimits');
+const { planLabel } = require('./plans');
 const systemLogger = require('./systemLogger');
 
 // Customers back up files from their own computers. The portal runs the
@@ -49,7 +50,7 @@ const getUsage = async (userId) => {
     { $match: { user: user?._id || null, status: { $in: ['completed', 'running'] } } },
     { $group: { _id: null, used: { $sum: '$size' } } },
   ]);
-  return { plan: user?.plan || 'free', used: row?.used || 0, limit: getBackupLimit(user?.plan) };
+  return { plan: planLabel(user?.plan || 'free'), used: row?.used || 0, limit: getBackupLimit(user?.plan) };
 };
 
 const removeStoredParts = async (backup) => {

@@ -50,6 +50,11 @@ const paymentSchema = new mongoose.Schema(
 
     // Plan bought with this payment (for reporting and refunds).
     planName: { type: String, default: null },
+    computers: { type: Number, default: null },
+
+    // Paid in the card provider's test mode by a designated test account: no
+    // real money moved, so it is left out of revenue totals.
+    isTest: { type: Boolean, default: false },
 
     // Set when the payment was refunded (from the portal or in the gateway's dashboard).
     refundedAt: { type: Date, default: null },

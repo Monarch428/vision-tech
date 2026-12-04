@@ -52,7 +52,7 @@ test('changing your password requires the current one', async () => {
 test('plans can only change through a verified payment', async () => {
   const sub = (await t.request('GET', '/user-subscriptions/my', { token: t.tokens.user })).body.data;
   assert.equal((await t.request('PUT', `/user-subscriptions/${sub._id}`, { token: t.tokens.user, body: { planName: 'enterprise' } })).status, 403);
-  assert.equal((await t.request('POST', '/user-subscriptions', { token: t.tokens.user, body: { user: t.ids.user, planName: 'pro' } })).status, 403);
+  assert.equal((await t.request('POST', '/user-subscriptions', { token: t.tokens.user, body: { user: t.ids.user, planName: 'home-starter' } })).status, 403);
   assert.equal((await t.request('POST', '/payments', { token: t.tokens.user, body: { subscription: sub._id, amount: 1 } })).status, 403);
   assert.equal((await t.request('POST', '/payments/paypal/create-order', { token: t.tokens.user, body: { planName: 'free' } })).status, 400);
 });

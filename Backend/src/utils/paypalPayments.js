@@ -1,5 +1,5 @@
 const Payment = require('../models/subscription/Payment');
-const Plan = require('../models/subscription/Plan');
+const { resolvePurchase } = require('./plans');
 const Subscription = require('../models/subscription/Subscription');
 const { activatePlan } = require('./planActivation');
 const { claim, complete, release, FULFILMENT_RECOVERY_MS } = require('./paymentClaims');
@@ -12,26 +12,26 @@ const { markOnboardingPaid } = require('./onboarding');
 // PayPal completes it) or DECLINED/FAILED (record as failed).
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-// Orders carry custom_id "<userId>:<planName>" (set when the order was created).
+// Orders carry custom_id "<userId>:<planName>:<computers>" (set when the order was created).
 const parseCustomId = (customId) => {
-  const [userId, planName] = String(customId || '').split(':');
-  return { userId, planName };
+  const [userId, planName, computers] = String(customId || '').split(':');
+  return { userId, planName, computers };
 };
 
-const verifyAmount = async (planName, amount) => {
-  const plan = await Plan.findOne({ name: planName });
+const verifyAmount = async ({ planName, computers }, amount) => {
+  const purchase = await resolvePurchase(planName, computers).catch(() => null);
   const paid = Number(amount?.value);
-  if (!plan || plan.price <= 0 || amount?.currency_code !== 'USD' || paid < plan.price) {
+  if (!purchase || amount?.currency_code !== 'USD' || paid < purchase.total) {
     throw httpError(400, `Captured amount ${amount?.value} ${amount?.currency_code} does not match plan ${planName}`);
   }
-  return { plan, paid };
+  return { ...purchase, paid };
 };
 
 // COMPLETED capture → activate the plan exactly once.
 const fulfilPaypalCapture = async (capture, { expectedUserId } = {}) => {
-  const { userId, planName } = parseCustomId(capture.custom_id);
+  const { userId, ...order } = parseCustomId(capture.custom_id);
   if (expectedUserId && String(userId) !== String(expectedUserId)) throw httpError(403, 'This order belongs to a different user');
-  const { plan, paid } = await verifyAmount(planName, capture.amount);
+  const { plan, computers, paid } = await verifyAmount(order, capture.amount);
 
   const key = `paypal:${capture.id}`;
   if (!(await claim(key, userId, { recoverAfterMs: FULFILMENT_RECOVERY_MS }))) return { alreadyProcessed: true, userId };
@@ -41,6 +41,7 @@ const fulfilPaypalCapture = async (capture, { expectedUserId } = {}) => {
     const { subscription, payment } = await activatePlan({
       userId,
       plan,
+      computers,
       payment: { amount: paid, method: 'paypal', transactionId: capture.id, pendingRecordId: pending?._id },
     });
     await systemLogger({
@@ -59,13 +60,14 @@ const fulfilPaypalCapture = async (capture, { expectedUserId } = {}) => {
 
 // PENDING capture → keep a record so the webhook can complete it later.
 const recordPendingCapture = async (capture) => {
-  const { userId, planName } = parseCustomId(capture.custom_id);
+  const { userId, ...order } = parseCustomId(capture.custom_id);
   if (await Payment.exists({ transactionId: capture.id })) return null;
-  const { paid } = await verifyAmount(planName, capture.amount);
+  const { plan, computers, paid } = await verifyAmount(order, capture.amount);
+  const planName = plan.name;
   const subscription = await Subscription.findOne({ user: userId }).sort({ createdAt: -1 }).select('_id').lean();
   const payment = await Payment.create({
     user: userId, subscription: subscription?._id, amount: paid, status: 'pending',
-    paymentMethod: 'paypal', transactionId: capture.id, planName,
+    paymentMethod: 'paypal', transactionId: capture.id, planName, computers,
   });
   await systemLogger({
     type: 'warning', action: 'PAYPAL_PAYMENT_PENDING', user: userId, module: 'payments',

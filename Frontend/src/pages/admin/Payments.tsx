@@ -171,7 +171,10 @@ export default function Payments() {
                     <p className="text-gray-900">{p.customer?.name || "—"}</p>
                     <p className="text-xs text-gray-500">{p.customer?.email}</p>
                   </td>
-                  <td className="px-4 py-2 capitalize">{p.planName || "—"}</td>
+                  <td className="px-4 py-2">
+                    {p.planLabel || "—"}{p.computers ? ` × ${p.computers}` : ""}
+                    {p.isTest && <span className="ml-2 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Test</span>}
+                  </td>
                   <td className="px-4 py-2 whitespace-nowrap">{GATEWAY_LABELS[p.paymentMethod] || p.paymentMethod}</td>
                   <td className="px-4 py-2 text-right font-semibold">{money(p.amount)}</td>
                   <td className="px-4 py-2">

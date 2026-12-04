@@ -14,7 +14,7 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
 
 const refundAtGateway = async (payment) => {
   if (payment.paymentMethod === 'stripe') {
-    const refund = await getStripe().refunds.create({
+    const refund = await getStripe({ test: payment.isTest }).refunds.create({
       payment_intent: payment.transactionId,
       reason: 'requested_by_customer',
       metadata: { paymentId: String(payment._id), invoice: payment.invoiceNumber || '' },

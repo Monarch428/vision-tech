@@ -54,6 +54,11 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: 'free',
     },
+    // Computers the current plan covers (the account's device limit).
+    computers: {
+      type: Number,
+      default: 1,
+    },
     sub_id: {
       type: String,
       default: null,
@@ -81,6 +86,7 @@ const userSchema = new mongoose.Schema(
     onboarding: {
       required: { type: Boolean, default: false },
       selectedPlan: { type: String, default: null },
+      selectedComputers: { type: Number, default: null },
       paidAt: { type: Date, default: null },
       method: { type: String, enum: ['self', 'technician', null], default: null },
       // When the customer ticked a step themselves; steps are also detected automatically.

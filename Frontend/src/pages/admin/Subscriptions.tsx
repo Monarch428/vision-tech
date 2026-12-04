@@ -23,12 +23,13 @@ import {
 } from "../../services/admin/subscriptions.service";
 import { getErrorMessage } from "../../utils/errors";
 import Notice, { type NoticeState } from "../../components/Notice";
+import { planLabel } from "../../utils/plans";
 
 interface BackendSubscription {
   _id: string;
   sub_id: string;
   user?: { _id: string; name: string; email: string };
-  plan?: { _id: string; name: string; price: number; billingCycle: string };
+  plan?: { _id: string; name: string; label?: string | null; price: number; billingCycle: string };
   amount: number;
   status: "active" | "paused" | "cancelled" | "expired";
   startDate: string;
@@ -103,7 +104,7 @@ export default function Subscriptions() {
           id: item.sub_id || "",
           user: item.user?.name || "N/A",
           email: item.user?.email || "N/A",
-          plan: item.plan?.name || "free",
+          plan: item.plan?.label || planLabel(item.plan?.name) || "Free",
           amount: Number(item.amount) || 0,
           status: item.status || "unknown",
           startDate: formatDate(item.startDate),

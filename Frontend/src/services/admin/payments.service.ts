@@ -35,6 +35,10 @@ export interface AdminPayment {
   status: 'success' | 'failed' | 'pending' | 'refunded';
   paymentMethod: string;
   planName: string | null;
+  planLabel: string | null;
+  computers: number | null;
+  // Paid in the card provider's test mode by a test account; not revenue.
+  isTest: boolean;
   customer: { id: string; name: string; email: string } | null;
   transactionId: string | null;
   refundedAt: string | null;

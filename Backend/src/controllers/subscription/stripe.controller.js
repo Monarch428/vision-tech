@@ -1,17 +1,18 @@
-const Plan = require('../../models/subscription/Plan');
 const Subscription = require('../../models/subscription/Subscription');
 const { claim, complete, release, FULFILMENT_RECOVERY_MS } = require('../../utils/paymentClaims');
 const { sendReceipt } = require('../../utils/paymentNotifications');
 const UserManagement = require('../../models/user-management/User');
 const { activatePlan } = require('../../utils/planActivation');
-const { getStripe, toCents } = require('../../utils/stripe');
+const { getStripe, isTestAccount, toCents } = require('../../utils/stripe');
+const { resolvePurchase, planLabel } = require('../../utils/plans');
 const systemLogger = require('../../utils/systemLogger');
 const notifyStaff = require('../../utils/notifyStaff');
 const { recordExternalRefund } = require('../../utils/refunds');
 const { markOnboardingPaid } = require('../../utils/onboarding');
 
-// Stripe Checkout (one payment per plan period, like PayPal). The price comes
-// from the Plan collection; a plan is activated only for a Checkout Session that
+// Stripe Checkout (one payment per plan period, like PayPal). The price is the
+// plan's price per computer times the number of computers, both from the Plan
+// collection; a plan is activated only for a Checkout Session that
 // Stripe itself reports as paid, either when the customer returns (confirm) or
 // via the signed webhook. Whichever arrives first fulfils it; the other is a no-op.
 
@@ -22,6 +23,8 @@ const subscriptionShape = (sub) => ({
   sub_id: sub.sub_id,
   user: sub.user,
   planName: sub.plan?.name,
+  planLabel: planLabel(sub.plan),
+  computers: sub.computers || 1,
   status: sub.status,
   startDate: sub.startDate,
   endDate: sub.cancelledAt || null,
@@ -36,7 +39,8 @@ const currentSubscription = async (userId) => {
 };
 
 // Verifies a Checkout Session and activates its plan exactly once.
-const fulfilCheckoutSession = async (session, { expectedUserId } = {}) => {
+// `test` marks a session paid in Stripe's test mode by a test account.
+const fulfilCheckoutSession = async (session, { expectedUserId, test = false } = {}) => {
   const userId = session.metadata?.userId || session.client_reference_id;
   const planName = session.metadata?.planName;
 
@@ -47,9 +51,8 @@ const fulfilCheckoutSession = async (session, { expectedUserId } = {}) => {
     throw httpError(402, `Payment not completed (status: ${session.payment_status}).`);
   }
 
-  const plan = await Plan.findOne({ name: planName });
-  if (!plan || plan.price <= 0) throw httpError(400, `Unknown plan "${planName}".`);
-  if (session.currency !== 'usd' || session.amount_total < toCents(plan.price)) {
+  const { plan, computers, total } = await resolvePurchase(planName, session.metadata?.computers);
+  if (session.currency !== 'usd' || session.amount_total < toCents(total)) {
     throw httpError(400, `Paid amount ${session.amount_total} ${session.currency} does not match plan ${planName}.`);
   }
 
@@ -64,11 +67,12 @@ const fulfilCheckoutSession = async (session, { expectedUserId } = {}) => {
     const { payment } = await activatePlan({
       userId,
       plan,
-      payment: { amount: session.amount_total / 100, method: 'stripe', transactionId: paymentIntentId || session.id },
+      computers,
+      payment: { amount: session.amount_total / 100, method: 'stripe', transactionId: paymentIntentId || session.id, isTest: test },
     });
     await systemLogger({
       type: 'success', action: 'STRIPE_PAYMENT_FULFILLED', user: userId,
-      details: `Stripe checkout ${session.id} paid — ${plan.name} activated, invoice ${payment.invoiceNumber}`,
+      details: `Stripe checkout ${session.id} paid${test ? ' (test mode)' : ''} — ${plan.name} x${computers} activated, invoice ${payment.invoiceNumber}`,
       module: 'payments',
     });
     sendReceipt(payment); // best effort, not awaited
@@ -81,12 +85,16 @@ const fulfilCheckoutSession = async (session, { expectedUserId } = {}) => {
   }
 };
 
-// POST /api/payments/stripe/checkout { planName } → { url }
+// POST /api/payments/stripe/checkout { planName, computers } → { url }
 const createCheckoutSession = async (req, res) => {
   try {
-    const planName = String(req.body.planName || '').toLowerCase();
-    const plan = await Plan.findOne({ name: planName });
-    if (!plan || plan.price <= 0) return res.status(400).json({ message: 'Choose a valid paid plan' });
+    let purchase;
+    try {
+      purchase = await resolvePurchase(req.body.planName, req.body.computers);
+    } catch (error) {
+      return res.status(400).json({ message: error.message });
+    }
+    const { plan, computers, total } = purchase;
 
     // FRONTEND_URL in production; otherwise the (CORS-allowlisted) origin of this request.
     const appUrl = (process.env.FRONTEND_URL || req.get('origin') || '').replace(/\/$/, '');
@@ -96,17 +104,18 @@ const createCheckoutSession = async (req, res) => {
     const returnPath = req.body.returnTo === 'onboarding' ? '/onboarding' : '/user/billingsubscriptions';
 
     const user = await UserManagement.findById(req.user.id).select('email').lean();
-    const session = await getStripe().checkout.sessions.create({
+    const test = isTestAccount(user?.email);
+    const session = await getStripe({ test }).checkout.sessions.create({
       mode: 'payment',
       client_reference_id: String(req.user.id),
       customer_email: user?.email,
-      metadata: { userId: String(req.user.id), planName: plan.name },
+      metadata: { userId: String(req.user.id), planName: plan.name, computers: String(computers) },
       line_items: [{
-        quantity: 1,
+        quantity: computers,
         price_data: {
           currency: 'usd',
           unit_amount: toCents(plan.price),
-          product_data: { name: `Vision Tech ${plan.name} plan`, description: `One ${plan.billingCycle} period` },
+          product_data: { name: planLabel(plan), description: 'Per computer, for one month' },
         },
       }],
       success_url: `${appUrl}${returnPath}?stripe_session={CHECKOUT_SESSION_ID}`,
@@ -115,7 +124,7 @@ const createCheckoutSession = async (req, res) => {
 
     await systemLogger({
       type: 'info', action: 'STRIPE_CHECKOUT_CREATED', user: req.user?._id, userEmail: req.user?.email,
-      details: `Stripe checkout ${session.id} — ${plan.name} $${plan.price}`, module: 'payments', ipAddress: req.ip,
+      details: `Stripe checkout ${session.id}${test ? ' (test mode)' : ''} — ${plan.name} x${computers} $${total}`, module: 'payments', ipAddress: req.ip,
     });
     res.json({ url: session.url });
   } catch (error) {
@@ -134,8 +143,10 @@ const confirmCheckoutSession = async (req, res) => {
     const { sessionId } = req.body;
     if (!sessionId || !/^cs_/.test(sessionId)) return res.status(400).json({ message: 'sessionId is required' });
 
-    const session = await getStripe().checkout.sessions.retrieve(sessionId);
-    const result = await fulfilCheckoutSession(session, { expectedUserId: req.user.id });
+    const user = await UserManagement.findById(req.user.id).select('email').lean();
+    const test = isTestAccount(user?.email);
+    const session = await getStripe({ test }).checkout.sessions.retrieve(sessionId);
+    const result = await fulfilCheckoutSession(session, { expectedUserId: req.user.id, test });
     res.json({ success: true, ...result });
   } catch (error) {
     res.status(error.status || error.statusCode || 500).json({ message: error.message });

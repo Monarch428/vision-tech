@@ -4,6 +4,7 @@ const { v4: uuidv4 } = require('uuid');
 const User = require('../../models/auth/User');
 const ManagementUser = require('../../models/user-management/User');
 const Plan = require('../../models/subscription/Plan');
+const { resolvePurchase } = require('../../utils/plans');
 const systemConfig = require('../../models/system-config/SystemConfig');
 const Subscription = require('../../models/subscription/Subscription');
 const { createSessionLogger, destroySessionLogger, logger } = require("../../utils/logger");
@@ -104,9 +105,14 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Name, email and password are required' });
     }
 
-    const selectedPlan = String(req.body.planName || '').toLowerCase();
-    if (isUserCreatedFlow && !(await Plan.exists({ name: selectedPlan, price: { $gt: 0 } }))) {
-      return res.status(400).json({ message: 'Please choose a plan to sign up for.' });
+    // The plan tier follows from Home/Business and the number of computers.
+    let selected = null;
+    if (isUserCreatedFlow) {
+      try {
+        selected = await resolvePurchase(req.body.planName, req.body.computers);
+      } catch (error) {
+        return res.status(400).json({ message: /quote/.test(error.message) ? error.message : 'Please choose a plan to sign up for.' });
+      }
     }
 
     if (name.trim().length < 2) {
@@ -154,7 +160,9 @@ const register = async (req, res) => {
       plan: 'free',
       deviceNames,
       serialNumbers,
-      ...(isUserCreatedFlow ? { onboarding: { required: true, selectedPlan } } : {}),
+      ...(isUserCreatedFlow
+        ? { onboarding: { required: true, selectedPlan: selected.plan.name, selectedComputers: selected.computers } }
+        : {}),
     });
 
     // Track this so we can roll it back manually if anything below fails —

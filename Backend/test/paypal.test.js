@@ -20,7 +20,7 @@ paypalUtil.client.execute = async (request) => {
   throw new Error(`unexpected PayPal call ${request.path}`);
 };
 
-const order = (status, captureStatus, { userId, captureId = `CAP-${Date.now()}`, amount = '49.99', plan = 'pro' } = {}) => ({
+const order = (status, captureStatus, { userId, captureId = `CAP-${Date.now()}`, amount = '45.00', plan = 'home-starter' } = {}) => ({
   id: 'ORDER-1',
   status,
   purchase_units: [{
@@ -47,8 +47,8 @@ test('completed capture activates the plan once', async () => {
   captureReply = () => order('COMPLETED', 'COMPLETED', { userId: t.ids.user, captureId: 'CAP-OK' });
   const res = await capture();
   assert.equal(res.status, 200);
-  assert.equal(res.body.subscription.planName, 'pro');
-  assert.equal(await plan(), 'pro');
+  assert.equal(res.body.subscription.planName, 'home-starter');
+  assert.equal(await plan(), 'home-starter');
   assert.equal((await capture()).status, 409); // same capture again
   assert.equal(await Payment.countDocuments({ transactionId: 'CAP-OK' }), 1);
 });
@@ -61,12 +61,12 @@ test('pending capture waits, then the webhook completes it', async () => {
   assert.equal(await plan(), 'free');
   assert.equal((await Payment.findOne({ transactionId: 'CAP-PEND' }).lean()).status, 'pending');
 
-  const hook = await webhook('PAYMENT.CAPTURE.COMPLETED', { id: 'CAP-PEND', status: 'COMPLETED', amount: { currency_code: 'USD', value: '49.99' }, custom_id: `${t.ids.user}:pro` });
+  const hook = await webhook('PAYMENT.CAPTURE.COMPLETED', { id: 'CAP-PEND', status: 'COMPLETED', amount: { currency_code: 'USD', value: '45.00' }, custom_id: `${t.ids.user}:home-starter` });
   assert.equal(hook.status, 200);
   const payment = await Payment.findOne({ transactionId: 'CAP-PEND' }).lean();
   assert.equal(payment.status, 'success');
   assert.ok(payment.invoiceNumber);
-  assert.equal(await plan(), 'pro');
+  assert.equal(await plan(), 'home-starter');
   assert.equal(await Payment.countDocuments({ transactionId: 'CAP-PEND' }), 1);
 });
 
@@ -100,7 +100,7 @@ test('an underpaid capture is refused', async () => {
 
 test('unverified webhooks are ignored', async () => {
   verification = 'FAILURE';
-  const res = await webhook('PAYMENT.CAPTURE.COMPLETED', { id: 'CAP-FORGED', status: 'COMPLETED', amount: { currency_code: 'USD', value: '49.99' }, custom_id: `${t.ids.user}:pro` });
+  const res = await webhook('PAYMENT.CAPTURE.COMPLETED', { id: 'CAP-FORGED', status: 'COMPLETED', amount: { currency_code: 'USD', value: '45.00' }, custom_id: `${t.ids.user}:home-starter` });
   assert.equal(res.status, 400);
   assert.equal(await plan(), 'free');
 });

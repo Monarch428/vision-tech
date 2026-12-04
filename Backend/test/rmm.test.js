@@ -51,7 +51,7 @@ test('linking scopes devices to the customer Site; one Site per account', async 
 });
 
 test('installers always use the customer Site, even if the browser sends another', async () => {
-  await UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'pro' } });
+  await UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'home-family', computers: 5 } });
   await link(t.TEST_SITE);
   const res = await t.request('POST', '/devices/generate-installer', { token: t.tokens.user, body: { siteId: t.OTHER_SITE, clientId: 1 } });
   assert.equal(res.status, 200);
@@ -138,13 +138,13 @@ test('alerts: silent baseline, then new problems, then auto-resolve', async () =
 
 test('an ended paid plan gets a 7-day grace period, then moves to Free', async () => {
   const day = 86400000;
-  await activatePlan({ userId: t.ids.user, plan: await Plan.findOne({ name: 'pro' }) });
+  await activatePlan({ userId: t.ids.user, plan: await Plan.findOne({ name: 'home-starter' }) });
   await Subscription.updateOne({ user: t.ids.user }, { $set: { nextRenewalDate: new Date(Date.now() - day) } });
   await runSubscriptionLifecycle();
   let sub = await Subscription.findOne({ user: t.ids.user }).lean();
   assert.equal(sub.status, 'expired');
   assert.equal(Math.round((sub.graceUntil - Date.now()) / day), 7);
-  assert.equal((await UserManagement.findById(t.ids.user).lean()).plan, 'pro');
+  assert.equal((await UserManagement.findById(t.ids.user).lean()).plan, 'home-starter');
 
   await Subscription.updateOne({ user: t.ids.user }, { $set: { graceUntil: new Date(Date.now() - 1000) } });
   await runSubscriptionLifecycle();

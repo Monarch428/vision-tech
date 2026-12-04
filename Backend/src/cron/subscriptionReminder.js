@@ -4,6 +4,7 @@ const sendEmail = require("../utils/sendEmail");
 const systemLogger = require("../utils/systemLogger");
 const SystemConfig = require('../models/system-config/SystemConfig')
 const { runExclusive } = require("../utils/jobLock");
+const { planLabel } = require("../utils/plans");
 
 // Emails customers whose paid plan renews within 3 days (once per period).
 // Controlled by System Configuration → Notifications → Subscription Renewals.
@@ -19,7 +20,7 @@ const runSubscriptionReminder = async () => {
     status: "active",
     renewalReminderSent: false,
     nextRenewalDate: { $gte: now, $lte: threeDaysLater },
-  }).populate("user").populate("plan", "name price");
+  }).populate("user").populate("plan", "name label price");
 
   const billingUrl = `${(process.env.FRONTEND_URL || '').replace(/\/$/, '')}/user/billingsubscriptions`;
   let sent = 0;
@@ -31,7 +32,7 @@ const runSubscriptionReminder = async () => {
         subject: "Your Vision Tech plan renews soon",
         html: `
           <h2>Hello ${sub.user.name}</h2>
-          <p>Your <b>${sub.plan.name}</b> plan ends on
+          <p>Your <b>${planLabel(sub.plan)}</b> plan ends on
           <b>${new Date(sub.nextRenewalDate).toDateString()}</b>.</p>
           <p>Renew before then to keep your devices monitored without interruption.
           ${process.env.FRONTEND_URL ? `<a href="${billingUrl}">Renew in Billing &amp; Subscription</a>.` : 'You can renew from Billing &amp; Subscription in your account.'}</p>
