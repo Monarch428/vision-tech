@@ -85,7 +85,16 @@ Object.assign(tacticalService, {
   getAgentWinUpdates: async () => [],
   generateInstaller: async ({ client, site }) => {
     fake.calls.push(['generateInstaller', site]);
-    return { cmd: `tacticalrmm.exe -m install --client-id ${client} --site-id ${site} --auth TOKEN`, url: 'https://example.test/agent' };
+    return {
+      cmd: `tacticalagent-v2.12.0-windows-amd64.exe /VERYSILENT /SUPPRESSMSGBOXES && "C:\\Program Files\\TacticalAgent\\tacticalrmm.exe" -m install --client-id ${client} --site-id ${site} --auth TOKEN`,
+      url: 'https://example.test/agent?sig=a%2Fb',
+    };
+  },
+  // Set fake.exeUnavailable to make Tactical refuse to build the .exe.
+  generateInstallerFile: async ({ site }) => {
+    fake.calls.push(['generateInstallerFile', site]);
+    if (fake.exeUnavailable) throw new Error('exe service unavailable');
+    return Buffer.concat([Buffer.from('MZ'), Buffer.alloc(2048)]);
   },
   createSite: async (clientId, name) => {
     fake.calls.push(['createSite', name]);

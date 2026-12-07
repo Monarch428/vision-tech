@@ -59,6 +59,42 @@ test('installers always use the customer Site, even if the browser sends another
   await UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'free' } });
 });
 
+test('the Windows download is one file that installs and enrols in the customer Site', async () => {
+  const download = async (token = t.tokens.user) => {
+    const res = await fetch(`${t.baseUrl}/devices/installer-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ siteId: t.OTHER_SITE, plat: 'linux' }),
+    });
+    return { status: res.status, type: res.headers.get('content-type'), name: res.headers.get('content-disposition'), file: Buffer.from(await res.arrayBuffer()) };
+  };
+  await UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'home-family', computers: 5 } });
+  await link(t.TEST_SITE);
+
+  const exe = await download();
+  assert.equal(exe.status, 200);
+  assert.match(exe.name, /NVT-Essentials-Agent-Setup\.exe/);
+  assert.equal(exe.file.subarray(0, 2).toString(), 'MZ');
+  assert.deepEqual(t.fake.calls, [['generateInstallerFile', t.TEST_SITE]]);
+
+  // If Tactical cannot build the .exe, a script that downloads and enrols is sent instead.
+  t.fake.exeUnavailable = true;
+  const bat = await download();
+  t.fake.exeUnavailable = false;
+  assert.equal(bat.status, 200);
+  assert.match(bat.name, /NVT-Essentials-Agent-Setup\.bat/);
+  const script = bat.file.toString();
+  assert.match(script, new RegExp(`-m install --client-id \\d+ --site-id ${t.TEST_SITE} --auth TOKEN`));
+  assert.ok(script.includes('cd /d "%TEMP%"'));
+  assert.ok(script.includes('sig=a%%2Fb'), 'percent signs in the address are doubled for a script file');
+
+  // The same limits as the command: plan size, and payment.
+  await UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'free' } });
+  const full = await download();
+  assert.equal(full.status, 409);
+  assert.equal(JSON.parse(full.file.toString()).code, 'DEVICE_LIMIT_REACHED');
+});
+
 test('customers at their plan limit cannot create installers', async () => {
   await link(t.TEST_SITE); // Free plan: 1 device, Test Site already has 1
   const res = await t.request('POST', '/devices/generate-installer', { token: t.tokens.user, body: {} });

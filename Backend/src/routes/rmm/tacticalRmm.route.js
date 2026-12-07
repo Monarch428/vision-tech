@@ -26,6 +26,7 @@ router.post("/alerts/:alertId/acknowledge", protect, staffOnly, tacticalControll
 // Devices are scoped to the caller's linked Site (staff: whole client).
 router.get("/", protect, tacticalController.getDevices);
 router.post('/generate-installer', protect, requirePaidOnboarding, limits.installer, tacticalController.generateInstaller);
+router.post('/installer-file', protect, requirePaidOnboarding, limits.installer, tacticalController.downloadInstaller);
 router.get("/:id/details", protect, tacticalController.getDeviceDetails);
 // Safe, pre-defined actions only; ownership, safety lock, cooldowns and limits are checked in the controller.
 router.post("/:id/actions/:action", protect, tacticalController.runDeviceAction);

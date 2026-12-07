@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { generateInstaller, getDevices } from "../services/user/rmm.service";
+import { getDevices } from "../services/user/rmm.service";
 import { getBitdefenderDownloadLink } from "../services/user/selfhelp.service";
-import { bitdefenderPlatform, detectInstaller, download, platformName, type Platform } from "../utils/installer";
+import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, type Platform } from "../utils/installer";
 
-type SetupDownload = { rmmUrl: string; bitdefenderUrl: string | null; platform: Platform };
+type SetupDownload = { rmmUrl: string; rmmFileName?: string; bitdefenderUrl: string | null; platform: Platform };
 
 export default function RmmOnboarding() {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [approved, setApproved] = useState(false);
@@ -26,17 +26,16 @@ export default function RmmOnboarding() {
       // The API creates/links the user's private RMM Site when required.
       // Links are prepared only after the customer explicitly approves setup.
       const [rmmResult, antivirusResult] = await Promise.allSettled([
-        generateInstaller(payload),
+        prepareAgentDownload(payload),
         getBitdefenderDownloadLink(),
       ]);
       if (rmmResult.status !== "fulfilled") throw rmmResult.reason;
-      const rmmUrl = rmmResult.value.url || rmmResult.value.downloadUrl;
-      if (!rmmUrl) throw new Error("The monitoring installer could not be prepared.");
+      const { url: rmmUrl, fileName: rmmFileName } = rmmResult.value;
       const bitdefenderUrl = antivirusResult.status === "fulfilled"
         ? antivirusResult.value[bitdefenderPlatform[platform]]
         : null;
       if (!bitdefenderUrl) setWarning("The RMM installer is ready. Bitdefender could not be prepared right now, so you can download it later from Self Help.");
-      setSetup({ rmmUrl, bitdefenderUrl, platform });
+      setSetup({ rmmUrl, rmmFileName, bitdefenderUrl, platform });
     } catch (e: any) {
       setError(e?.response?.data?.message || e?.message || "We could not prepare the monitoring installer yet. Please try again shortly.");
     } finally { setBusy(false); }
@@ -47,7 +46,7 @@ export default function RmmOnboarding() {
     if (!setup) return;
     // Both links are started by this explicit user action. The OS still
     // controls installation and administrator approval.
-    download(setup.rmmUrl);
+    download(setup.rmmUrl, setup.rmmFileName);
     if (setup.bitdefenderUrl) download(setup.bitdefenderUrl);
     if (dismissedKey) localStorage.setItem(dismissedKey, "1");
   };

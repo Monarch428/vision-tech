@@ -6,6 +6,7 @@ import DeviceDetailsModal from "../../components/DeviceDetailsModal";
 import type { Device, DeviceLimit, GenerateInstallerPayload } from "../../services/user/rmm.service";
 import { currentUserRole } from "../../services/admin/userManagement.service";
 import { getErrorMessage } from "../../utils/errors";
+import { download, prepareAgentDownload } from "../../utils/installer";
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 
@@ -451,6 +452,20 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
   const downloadUrl: string | null =
     result?.url ?? result?.downloadUrl ?? result?.download_url ?? null;
 
+  const [downloading, setDownloading] = useState(false);
+  const handleDownloadInstaller = async () => {
+    setError(null);
+    setDownloading(true);
+    try {
+      const file = await prepareAgentDownload({ plat, agentType, arch, rdp, ping });
+      download(file.url, file.fileName);
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to download the installer."));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const handleCopy = async () => {
     if (!installCommand) return;
     try {
@@ -562,7 +577,9 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
         {step === "result" && (
           <>
             <p className="text-sm text-gray-600 mb-4">
-              Run this on the new device to add it — takes about a minute.
+              {plat === "windows"
+                ? "Easiest: download the installer below and open it on the new device. Or run this command there instead — either takes about a minute."
+                : "Run this on the new device to add it — takes about a minute."}
             </p>
 
             <p className="text-sm text-gray-800 font-semibold mb-3">Install command:</p>
@@ -615,9 +632,18 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
                   {copied ? "Copied!" : "Copy Command"}
                 </button>
               )}
-              {downloadUrl && (
-                
-                  <a href={downloadUrl}
+              {plat === "windows" ? (
+                // The plain agent file installs nothing when opened by hand, so
+                // Windows gets the one-file installer instead.
+                <button
+                  onClick={handleDownloadInstaller}
+                  disabled={downloading}
+                  className="flex-1 flex items-center justify-center gap-1.5 border border-gray-300 text-gray-800 font-medium text-xs py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-60"
+                >
+                  {downloading ? "Preparing…" : "Download Installer"}
+                </button>
+              ) : downloadUrl && (
+                <a href={downloadUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="flex-1 flex items-center justify-center gap-1.5 border border-gray-300 text-gray-800 font-medium text-xs py-2 rounded-lg hover:bg-gray-50 transition-colors"
@@ -626,6 +652,7 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
                 </a>
               )}
             </div>
+            {error && <p className="text-xs text-red-600 mb-3">{error}</p>}
 
             <p className="text-[11px] text-gray-500 mb-4">
               This token is time-limited and grants install access — avoid sharing it outside

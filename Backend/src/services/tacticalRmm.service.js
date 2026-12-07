@@ -5,6 +5,33 @@ exports.listAgents = async () => {
   return response.data;
 };
 
+// A single Windows .exe that installs the agent and enrols it in `site` when
+// opened (Tactical's "dynamically generated exe"). The plain agent download
+// from generateInstaller() does not enrol anything on its own: opened by hand it
+// only reports "Agent: Not Installed".
+exports.generateInstallerFile = async ({ client, site, goarch = 'amd64', agenttype = 'workstation', rdp = 0, ping = 0, power = 0 }) => {
+  const { data } = await rmm.post('/agents/installer/', {
+    installMethod: 'exe',
+    client: Number(client),
+    site: Number(site),
+    expires: 1,
+    agenttype,
+    api: process.env.TACTICALRMM_BASE_URL,
+    fileName: `trmm-client${client}-site${site}-${agenttype}-${goarch}.exe`,
+    goarch,
+    ping: ping ? 1 : 0,
+    plat: 'windows',
+    power: power ? 1 : 0,
+    rdp: rdp ? 1 : 0,
+  }, { responseType: 'arraybuffer', timeout: 120000 }); // Tactical builds the file on request
+  const file = Buffer.from(data);
+  // Windows programs start with "MZ"; anything else is an error message.
+  if (file.length < 1024 || file.subarray(0, 2).toString('latin1') !== 'MZ') {
+    throw new Error(`Tactical RMM did not return an installer: ${file.subarray(0, 200).toString('utf8')}`);
+  }
+  return file;
+};
+
 exports.listAgentsByClient = async (clientId, { detail = true } = {}) => {
   const response = await rmm.get(`/agents/?client=${Number(clientId)}${detail ? '&detail=true' : ''}`);
   return response.data;

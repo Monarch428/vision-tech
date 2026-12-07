@@ -39,7 +39,10 @@ const getOnboardingState = async (userId) => {
   // computer, so the dashboard can offer them "Subscribe" / "Set up my computer".
   if (!ob.required) return { required: false, paid: isPaid(user), steps };
 
-  const completed = STEPS.every((step) => steps[step]);
+  // Antivirus and backup are installed for the customer through the agent, so
+  // setup is finished once the agent is connected; those two steps remain as
+  // optional do-it-yourself items.
+  const completed = steps.agent;
   if (completed && !ob.completedAt) {
     await UserManagement.updateOne({ _id: userId }, { $set: { 'onboarding.completedAt': new Date() } });
   }

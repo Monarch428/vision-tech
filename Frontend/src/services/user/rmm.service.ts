@@ -124,6 +124,25 @@ export const generateInstaller = async (
   return response.data;
 };
 
+// The Windows agent as one file that installs and enrols when opened. (The
+// address from generateInstaller is the bare agent: opened by hand it installs
+// nothing.) Returns a local address for the downloaded file.
+export const getInstallerFile = async (
+  payload: GenerateInstallerPayload
+): Promise<{ url: string; fileName: string }> => {
+  try {
+    const response = await API.post<Blob>("/devices/installer-file", payload, { responseType: "blob", timeout: 180000 });
+    const script = /bat/.test(response.data.type);
+    return { url: URL.createObjectURL(response.data), fileName: `NVT-Essentials-Agent-Setup.${script ? "bat" : "exe"}` };
+  } catch (err) {
+    // Errors arrive as a file too; turn them back into the usual { message }.
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      try { err.response.data = JSON.parse(await err.response.data.text()); } catch { /* not JSON */ }
+    }
+    throw err;
+  }
+};
+
 export default API;
 // ─── Site linking (staff) ───────────────────────────────────────────────────
 

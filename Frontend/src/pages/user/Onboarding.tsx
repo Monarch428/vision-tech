@@ -10,10 +10,9 @@ import PlanPicker from "../../components/PlanPicker";
 import PayPalLoadStatus from "../../components/PayPalLoadStatus";
 import { usePaypalClientId } from "../../hooks/usePaypalClientId";
 import { choiceFromQuery, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
-import { generateInstaller } from "../../services/user/rmm.service";
 import { getBitdefenderDownloadLink } from "../../services/user/selfhelp.service";
 import { getOnboarding, requestTechnician, setInstallMethod, setOnboardingStep, type InstallMethod, type OnboardingState, type OnboardingStep } from "../../services/user/onboarding.service";
-import { bitdefenderPlatform, detectInstaller, download, platformName, type Platform } from "../../utils/installer";
+import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, type Platform } from "../../utils/installer";
 
 // New-customer flow after sign-up: payment → choose how to install → setup.
 // Progress is stored on the account, so this page always resumes where the
@@ -119,7 +118,6 @@ export default function Onboarding() {
   const total = plan ? totalFor(plan, choice.computers) : 0;
   const stage = !state?.paid ? 1 : !state.method ? 2 : 3;
   const steps = state?.steps || { agent: false, antivirus: false, backup: false };
-  const doneCount = Object.values(steps).filter(Boolean).length;
 
   const payByCard = () => run("card", async () => {
     if (!plan) return;
@@ -133,10 +131,8 @@ export default function Onboarding() {
   };
 
   const downloadAgent = () => run("agent", async () => {
-    const result = await generateInstaller(detectInstaller());
-    const url = result.url || result.downloadUrl;
-    if (!url) throw new Error("The installer could not be prepared. Please try again shortly.");
-    download(url);
+    const { url, fileName } = await prepareAgentDownload(detectInstaller());
+    download(url, fileName);
   });
 
   const downloadAntivirus = () => run("antivirus", async () => {
@@ -163,13 +159,9 @@ export default function Onboarding() {
     });
   };
 
-  const selfSteps: { key: OnboardingStep; title: string; body: ReactNode; action: ReactNode }[] = [
-    {
-      key: "agent",
-      title: "Install the NVT management agent",
-      body: <>Download it for this {platformName[platform]} computer and open the file. {platform === "windows" && <>If Windows SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>, and answer <strong>Yes</strong> when asked for permission. </>}This step ticks itself a few minutes after the agent connects.</>,
-      action: <button onClick={downloadAgent} disabled={!!busy} className={secondaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button>,
-    },
+  // Antivirus and backup are installed for the customer through the agent;
+  // these two are only for people who would rather do it by hand.
+  const manualSteps: { key: OnboardingStep; title: string; body: ReactNode; action: ReactNode }[] = [
     {
       key: "antivirus",
       title: "Install the antivirus",
@@ -179,7 +171,7 @@ export default function Onboarding() {
     {
       key: "backup",
       title: "Set up your backup",
-      body: "In Self-Help → File Backup, pick the folders to protect (Documents, Desktop, Pictures) and switch on the weekly automatic backup. It works once the agent from step 1 is online.",
+      body: "In Self-Help → File Backup, pick the folders to protect (Documents, Desktop, Pictures) and switch on the weekly automatic backup. It works once the agent is online.",
       action: <button onClick={() => navigate("/user/selfhelp")} className={secondaryBtn}>Open File Backup</button>,
     },
   ];
@@ -251,7 +243,7 @@ export default function Onboarding() {
           /* ── Done ────────────────────────────────────────────────────── */
           <section className="text-center">
             <h1 className="text-xl font-semibold text-black">You're all set</h1>
-            <p className="mt-1 text-sm text-gray-500">Your management agent, antivirus and backup are in place. Your computer is protected.</p>
+            <p className="mt-1 text-sm text-gray-500">Your management agent is installed. Please keep your computer online — we will be installing your antivirus and backup for you.</p>
             <button onClick={() => navigate("/user/dashboard")} className={`${primaryBtn} mt-5`}>Go to my dashboard</button>
           </section>
         ) : scheduling ? (
@@ -283,7 +275,7 @@ export default function Onboarding() {
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col rounded-xl border border-gray-200 p-4">
                 <h2 className="text-base font-semibold text-black">Set it up myself</h2>
-                <p className="mt-1 flex-1 text-sm text-gray-600">Three guided steps: the management agent, the antivirus and your backup. About 15 minutes.</p>
+                <p className="mt-1 flex-1 text-sm text-gray-600">Install the management agent — one download, about 5 minutes. We then install your antivirus and backup for you.</p>
                 <button onClick={() => chooseMethod("self")} disabled={!!busy} className={`${secondaryBtn} mt-4`}>Start self-service setup</button>
               </div>
               <div className="flex flex-col rounded-xl border border-green-300 bg-green-50 p-4">
@@ -323,30 +315,30 @@ export default function Onboarding() {
           /* ── Step 4: self-service ────────────────────────────────────── */
           <section>
             <h1 className="text-xl font-semibold text-black">Set up your protection</h1>
-            <p className="mt-1 text-sm text-gray-500">{doneCount} of 3 steps done. Take them in order, at your own pace — your progress is saved.</p>
-            <ol className="mt-4 space-y-3">
-              {selfSteps.map(({ key, title, body, action }, index) => (
-                <li key={key} className={`rounded-xl border p-4 ${steps[key] ? "border-green-200 bg-green-50" : "border-gray-200"}`}>
-                  <div className="flex items-start gap-3">
-                    <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${steps[key] ? "bg-green-500 text-white" : "border border-gray-300 text-gray-500"}`}>{steps[key] ? "✓" : index + 1}</span>
-                    <div className="min-w-0 flex-1">
-                      <h2 className="text-sm font-semibold text-black">{title}</h2>
-                      {steps[key] ? (
-                        <p className="mt-1 text-sm text-green-800">Done. <button onClick={() => run(key, () => setOnboardingStep(key, false))} className={linkBtn}>Not done yet?</button></p>
-                      ) : (
-                        <>
-                          <p className="mt-1 text-sm text-gray-600">{body}</p>
-                          <div className="mt-3 flex flex-wrap items-center gap-3">
-                            {action}
-                            <button onClick={() => run(key, () => setOnboardingStep(key, true))} disabled={!!busy} className={linkBtn}>I've done this</button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <p className="mt-1 text-sm text-gray-500">One thing to install. We take care of the rest.</p>
+            <div className="mt-4 rounded-xl border border-gray-200 p-4">
+              <h2 className="text-sm font-semibold text-black">Install the NVT management agent</h2>
+              <p className="mt-1 text-sm text-gray-600">Download it for this {platformName[platform]} computer and open the file. {platform === "windows" && <>If Windows SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>, and answer <strong>Yes</strong> when asked for permission. </>}Setup finishes by itself a few minutes after the agent connects.</p>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button onClick={downloadAgent} disabled={!!busy} className={primaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button>
+                <button onClick={() => run("agent", () => setOnboardingStep("agent", true))} disabled={!!busy} className={linkBtn}>I've done this</button>
+              </div>
+            </div>
+            <div className="mt-3 rounded-xl border border-green-200 bg-green-50 p-4">
+              <p className="text-sm text-green-950"><strong>Please keep your computer online after installing the agent.</strong> We will be installing your antivirus and backup for you.</p>
+              <details className="mt-2">
+                <summary className={`${linkBtn} cursor-pointer`}>If you want to install them manually, click here</summary>
+                <ul className="mt-3 space-y-3">
+                  {manualSteps.map(({ key, title, body, action }) => (
+                    <li key={key} className="rounded-lg border border-green-200 bg-white p-3">
+                      <h3 className="text-sm font-semibold text-black">{title}</h3>
+                      <p className="mt-1 text-sm text-gray-600">{body}</p>
+                      <div className="mt-3">{action}</div>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
             {state.technician && <p className="mt-4 text-sm text-gray-600">Technician appointment requested for {formatWhen(state.technician.preferredAt)} ({state.technician.ticketNumber}).</p>}
             {technicianOffer}
           </section>

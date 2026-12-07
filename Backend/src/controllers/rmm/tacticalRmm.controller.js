@@ -171,51 +171,85 @@ exports.runCommand = async (req, res) => {
   }
 };
 
+// Checks shared by both installer endpoints; returns the Site to install into.
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const installerSite = async (req) => {
+  const { plat = 'windows', arch = 'amd64' } = req.body;
+
+  const ALLOWED_ARCH = { windows: ['amd64', '386'], linux: ['amd64', '386', 'arm64'], darwin: ['amd64', 'arm64'] };
+  if (!ALLOWED_ARCH[plat]?.includes(arch)) {
+    throw httpError(400, `Unsupported platform/architecture: ${plat}/${arch}`);
+  }
+
+  // The Site always comes from the server: the customer's linked Site, or a
+  // Site a staff member picks for a customer. Client/Site ids sent by a
+  // customer's browser are ignored.
+  const siteId = isStaff(req) && req.body.siteId
+    ? Number(req.body.siteId)
+    : await ensureUserSite(req.user.id);
+
+  if (!siteId) {
+    throw httpError(503, 'Automatic RMM setup is temporarily unavailable. Please try again shortly.');
+  }
+
+  if (isStaff(req) && req.body.siteId) {
+    const sites = await tacticalService.listSites(getRmmClientId());
+    if (!sites.some((s) => s.id === siteId)) {
+      throw httpError(400, `Site ${siteId} is not in our RMM client`);
+    }
+  }
+
+  // Policy A1: customers at their plan's device limit can't create installers.
+  if (!isStaff(req)) {
+    const owner = await UserManagement.findById(req.user.id).select('plan computers').lean();
+    const max = getDeviceLimit(owner);
+    const used = (await tacticalService.listAgentsBySite(siteId)).length;
+    if (used >= max) {
+      throw Object.assign(
+        httpError(409, `Your ${planLabel(owner?.plan || 'free')} plan covers ${max} computer${max === 1 ? '' : 's'} and you have ${used}. Remove a device or change your plan to add another.`),
+        { code: 'DEVICE_LIMIT_REACHED' },
+      );
+    }
+  }
+
+  assertSiteWritable(siteId);
+
+  return siteId;
+};
+
+const installerFailed = (res, err) => {
+  console.error("TACTICAL RMM INSTALLER ERROR:", {
+    message: err.message,
+    status: err.response?.status,
+    data: err.response?.data,
+    url: err.config?.url,
+  });
+
+  res.status(err.status || err.response?.status || 500).json({
+    success: false,
+    ...(err.code === 'DEVICE_LIMIT_REACHED' ? { code: err.code } : {}),
+    message: err.message,
+    tacticalStatus: err.response?.status,
+    tacticalResponse: err.response?.data,
+  });
+};
+
+// Turns Tactical's "manual" answer into one command that downloads the agent and
+// installs it. (Its own command expects the file to be in the current folder
+// already, and for macOS/Linux it even returns a Windows command.)
+const oneLineInstall = (result, plat) => {
+  const agentFile = String(result.cmd || '').split(' ')[0];
+  const installArgs = (String(result.cmd || '').match(/-m install .*/) || [])[0];
+  if (!(result.url && /^tacticalagent-[\w.-]+$/.test(agentFile) && installArgs)) return null;
+  return plat === 'windows'
+    ? `cd /d "%TEMP%" && curl.exe -fsSL -o ${agentFile} "${result.url}" && ${result.cmd}`
+    : `cd /tmp && curl -fsSL -o ${agentFile} "${result.url}" && chmod +x ${agentFile} && sudo ./${agentFile} ${installArgs}`;
+};
+
 exports.generateInstaller = async (req, res) => {
   try {
     const { plat = 'windows', agentType, arch = 'amd64', rdp, ping } = req.body;
-
-    const ALLOWED_ARCH = { windows: ['amd64', '386'], linux: ['amd64', '386', 'arm64'], darwin: ['amd64', 'arm64'] };
-    if (!ALLOWED_ARCH[plat]?.includes(arch)) {
-      return res.status(400).json({ success: false, message: `Unsupported platform/architecture: ${plat}/${arch}` });
-    }
-
-    // The Site always comes from the server: the customer's linked Site, or a
-    // Site a staff member picks for a customer. Client/Site ids sent by a
-    // customer's browser are ignored.
-    const siteId = isStaff(req) && req.body.siteId
-      ? Number(req.body.siteId)
-      : await ensureUserSite(req.user.id);
-
-    if (!siteId) {
-      return res.status(503).json({
-        success: false,
-        message: 'Automatic RMM setup is temporarily unavailable. Please try again shortly.',
-      });
-    }
-
-    if (isStaff(req) && req.body.siteId) {
-      const sites = await tacticalService.listSites(getRmmClientId());
-      if (!sites.some((s) => s.id === siteId)) {
-        return res.status(400).json({ success: false, message: `Site ${siteId} is not in our RMM client` });
-      }
-    }
-
-    // Policy A1: customers at their plan's device limit can't create installers.
-    if (!isStaff(req)) {
-      const owner = await UserManagement.findById(req.user.id).select('plan computers').lean();
-      const max = getDeviceLimit(owner);
-      const used = (await tacticalService.listAgentsBySite(siteId)).length;
-      if (used >= max) {
-        return res.status(409).json({
-          success: false,
-          code: 'DEVICE_LIMIT_REACHED',
-          message: `Your ${planLabel(owner?.plan || 'free')} plan covers ${max} computer${max === 1 ? '' : 's'} and you have ${used}. Remove a device or change your plan to add another.`,
-        });
-      }
-    }
-
-    assertSiteWritable(siteId);
+    const siteId = await installerSite(req);
 
     const result = await tacticalService.generateInstaller({
       client: getRmmClientId(),
@@ -227,16 +261,7 @@ exports.generateInstaller = async (req, res) => {
       ping: ping ?? 0,
     });
 
-    // Tactical's "manual" command expects the agent file to be downloaded into the
-    // current folder first, and for macOS/Linux it even returns a Windows command.
-    // Build a single command that downloads the agent and installs it.
-    const agentFile = String(result.cmd || '').split(' ')[0];
-    const installArgs = (String(result.cmd || '').match(/-m install .*/) || [])[0];
-    if (result.url && /^tacticalagent-[\w.-]+$/.test(agentFile) && installArgs) {
-      result.cmd = plat === 'windows'
-        ? `cd /d "%TEMP%" && curl.exe -fsSL -o ${agentFile} "${result.url}" && ${result.cmd}`
-        : `cd /tmp && curl -fsSL -o ${agentFile} "${result.url}" && chmod +x ${agentFile} && sudo ./${agentFile} ${installArgs}`;
-    }
+    result.cmd = oneLineInstall(result, plat) || result.cmd;
 
     await systemLogger({
       type: 'info', action: 'RMM_INSTALLER_CREATED', user: req.user?._id, userEmail: req.user?.email,
@@ -246,19 +271,64 @@ exports.generateInstaller = async (req, res) => {
 
     res.json({ success: true, ...result });
   } catch (err) {
-    console.error("TACTICAL RMM INSTALLER ERROR:", {
-      message: err.message,
-      status: err.response?.status,
-      data: err.response?.data,
-      url: err.config?.url,
+    installerFailed(res, err);
+  }
+};
+
+// POST /devices/installer-file — the Windows agent as one file the customer
+// opens: it installs the agent and enrols the computer in their Site. Tactical
+// builds that .exe; if it cannot, a small script that does the same is sent.
+exports.downloadInstaller = async (req, res) => {
+  try {
+    const { agentType, arch = 'amd64', rdp, ping } = req.body;
+    req.body.plat = 'windows';
+    const siteId = await installerSite(req);
+
+    const options = {
+      client: getRmmClientId(), site: siteId, plat: 'windows', goarch: arch,
+      agenttype: agentType || 'workstation', rdp: rdp ?? 0, ping: ping ?? 0,
+    };
+
+    let file;
+    let kind = 'exe';
+    try {
+      file = await tacticalService.generateInstallerFile(options);
+    } catch (error) {
+      const command = oneLineInstall(await tacticalService.generateInstaller(options), 'windows');
+      if (!command) throw error;
+      kind = 'bat';
+      // Asks for administrator rights (the agent needs them), then installs.
+      file = Buffer.from([
+        '@echo off',
+        'net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -FilePath \'%~f0\' -Verb RunAs" & exit /b)',
+        'echo Installing the NVT Essentials agent. Please keep this window open...',
+        // In a script file a literal % (as in a download address) is written %%.
+        command.replace(/%/g, '%%').replace('%%TEMP%%', '%TEMP%'),
+        'if errorlevel 1 (echo. & echo The installation did not finish. Please contact NVT support. & pause & exit /b 1)',
+        'echo. & echo Done. This computer will appear in your account in a few minutes.',
+        'timeout /t 8 >nul',
+        '',
+      ].join('\r\n'));
+      await systemLogger({
+        type: 'warning', action: 'RMM_INSTALLER_EXE_UNAVAILABLE', user: req.user?._id, userEmail: req.user?.email,
+        details: `Sent the script installer for site #${siteId} instead: ${error.message}`.slice(0, 500), module: 'rmm',
+      });
+    }
+
+    await systemLogger({
+      type: 'info', action: 'RMM_INSTALLER_CREATED', user: req.user?._id, userEmail: req.user?.email,
+      details: `Installer file (${kind}) for site #${siteId} (windows/${arch}), valid 1 hour`,
+      module: 'rmm', ipAddress: req.ip,
     });
 
-    res.status(err.status || err.response?.status || 500).json({
-      success: false,
-      message: err.message,
-      tacticalStatus: err.response?.status,
-      tacticalResponse: err.response?.data,
+    res.set({
+      'Content-Type': kind === 'exe' ? 'application/vnd.microsoft.portable-executable' : 'application/x-bat',
+      'Content-Disposition': `attachment; filename="NVT-Essentials-Agent-Setup.${kind}"`,
+      'Cache-Control': 'private, no-store, max-age=0', // carries an install token
     });
+    res.send(file);
+  } catch (err) {
+    installerFailed(res, err);
   }
 };
 // ── Site linking (staff) ──────────────────────────────────────────────────────

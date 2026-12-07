@@ -106,14 +106,16 @@ test('self-service progress is saved, detected and completes', async () => {
   assert.deepEqual(current.steps, { agent: false, antivirus: true, backup: false });
   current = (await api('PUT', '/onboarding/steps/antivirus', { done: false })).body.onboarding;
   assert.equal(current.steps.antivirus, false);
+  assert.equal(current.completed, false);
 
   // An enrolled device ticks the agent step without the customer saying so.
   await RmmDevice.create({ agentId: 'A-NEW', siteId: 901, user: userId });
   assert.equal((await state()).steps.agent, true);
 
-  await api('PUT', '/onboarding/steps/antivirus', { done: true });
-  current = (await api('PUT', '/onboarding/steps/backup', { done: true })).body.onboarding;
-  assert.equal(current.completed, true);
+  // Setup is finished once the agent is connected: antivirus and backup are
+  // installed for the customer through it.
+  current = await state();
+  assert.deepEqual([current.completed, current.steps.antivirus, current.steps.backup], [true, false, false]);
   assert.ok((await UserManagement.findById(userId).lean()).onboarding.completedAt);
 });
 
@@ -126,7 +128,7 @@ test('a technician can be booked at any point and re-timed', async () => {
   assert.equal(booked.method, 'technician');
   assert.equal(booked.technician.status, 'open');
   assert.equal(new Date(booked.technician.preferredAt).toISOString(), tomorrow);
-  assert.equal(booked.steps.backup, true); // earlier progress is kept
+  assert.equal(booked.steps.agent, true); // earlier progress is kept
 
   const later = new Date(Date.now() + 2 * 864e5).toISOString();
   const moved = (await api('POST', '/onboarding/technician', { preferredAt: later, phone: '555 0100' })).body.onboarding;
@@ -147,4 +149,5 @@ test('an older account can start the flow from the dashboard; staff cannot', asy
   assert.equal(started.body.onboarding.paid, false);
   const installer = await t.request('POST', '/devices/generate-installer', { token: t.tokens.user, body: { plat: 'windows', arch: 'amd64' } });
   assert.equal(installer.status, 402);
+  assert.equal((await t.request('POST', '/devices/installer-file', { token: t.tokens.user, body: {} })).status, 402);
 });
