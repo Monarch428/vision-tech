@@ -15,6 +15,8 @@ export interface OnboardingState {
   steps?: Record<OnboardingStep, boolean>;
   technician?: { ticketNumber: string; status: string; preferredAt: string; phone: string } | null;
   completed?: boolean;
+  // What NVT installs by itself after the agent connects, per operating system.
+  autoInstall?: Record<string, ("antivirus" | "backup")[]>;
 }
 
 type Reply = { success: boolean; onboarding: OnboardingState };

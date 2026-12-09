@@ -12,7 +12,7 @@ import { usePaypalClientId } from "../../hooks/usePaypalClientId";
 import { choiceFromQuery, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
 import { getBitdefenderDownloadLink } from "../../services/user/selfhelp.service";
 import { getOnboarding, requestTechnician, setInstallMethod, setOnboardingStep, type InstallMethod, type OnboardingState, type OnboardingStep } from "../../services/user/onboarding.service";
-import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, type Platform } from "../../utils/installer";
+import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, UNIX_INSTALL_COMMAND, type Platform } from "../../utils/installer";
 
 // New-customer flow after sign-up: payment → choose how to install → setup.
 // Progress is stored on the account, so this page always resumes where the
@@ -61,6 +61,7 @@ export default function Onboarding() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [scheduling, setScheduling] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [appointment, setAppointment] = useState({ preferredAt: "", phone: "", notes: "" });
   const platform = detectInstaller().plat as Platform;
 
@@ -124,6 +125,13 @@ export default function Onboarding() {
     }, 10000);
     return () => clearInterval(timer);
   }, [waitingForAgent]);
+
+  // What NVT installs by itself on this kind of computer once the agent is
+  // connected; the customer is only told to wait for those.
+  const auto = state?.autoInstall?.[platform] || [];
+  const autoNames = [auto.includes("antivirus") && "antivirus", auto.includes("backup") && "backup"].filter(Boolean).join(" and ");
+  const manualNames = [!auto.includes("antivirus") && "antivirus", !auto.includes("backup") && "backup"].filter(Boolean).join(" and ");
+  const macApproval = platform === "darwin" && auto.includes("antivirus");
 
   const plan = tierFor(plans, choice);
   const total = plan ? totalFor(plan, choice.computers) : 0;
@@ -254,7 +262,7 @@ export default function Onboarding() {
           /* ── Done ────────────────────────────────────────────────────── */
           <section className="text-center">
             <h1 className="text-xl font-semibold text-black">You're all set</h1>
-            <p className="mt-1 text-sm text-gray-500">Your management agent is installed. Please keep your computer online — we will be installing your antivirus and backup for you.</p>
+            <p className="mt-1 text-sm text-gray-500">Your management agent is installed.{autoNames && <> Please keep your computer online — we will be installing your {autoNames} for you.</>}{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}{manualNames && <> You can set up your {manualNames} from Self-Help.</>}</p>
             <button onClick={() => navigate("/user/dashboard")} className={`${primaryBtn} mt-5`}>Go to my dashboard</button>
           </section>
         ) : scheduling ? (
@@ -286,7 +294,7 @@ export default function Onboarding() {
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col rounded-xl border border-gray-200 p-4">
                 <h2 className="text-base font-semibold text-black">Set it up myself</h2>
-                <p className="mt-1 flex-1 text-sm text-gray-600">Install the management agent — one download, about 5 minutes. We then install your antivirus and backup for you.</p>
+                <p className="mt-1 flex-1 text-sm text-gray-600">Install the management agent — one download, about 5 minutes.{autoNames && <> We then install your {autoNames} for you.</>}</p>
                 <button onClick={() => chooseMethod("self")} disabled={!!busy} className={`${secondaryBtn} mt-4`}>Start self-service setup</button>
               </div>
               <div className="flex flex-col rounded-xl border border-green-300 bg-green-50 p-4">
@@ -326,21 +334,38 @@ export default function Onboarding() {
           /* ── Step 4: self-service ────────────────────────────────────── */
           <section>
             <h1 className="text-xl font-semibold text-black">Set up your protection</h1>
-            <p className="mt-1 text-sm text-gray-500">One thing to install. We take care of the rest.</p>
+            <p className="mt-1 text-sm text-gray-500">{manualNames ? "Start with the management agent." : "One thing to install. We take care of the rest."}</p>
             <div className="mt-4 rounded-xl border border-gray-200 p-4">
               <h2 className="text-sm font-semibold text-black">Install the NVT management agent</h2>
-              <p className="mt-1 text-sm text-gray-600">Download it for this {platformName[platform]} computer and open the file. {platform === "windows" && <>If Windows SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>, and answer <strong>Yes</strong> when asked for permission. </>}This page moves on by itself a few minutes after the agent connects.</p>
+              {platform === "windows" ? (
+                <p className="mt-1 text-sm text-gray-600">Download it for this Windows computer and open the file. If Windows SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>, and answer <strong>Yes</strong> when asked for permission. This page moves on by itself a few minutes after the agent connects.</p>
+              ) : (
+                <>
+                  <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-gray-600">
+                    <li>Download the installer for this {platformName[platform]} computer with the button below.</li>
+                    <li>Open <strong>Terminal</strong>{platform === "darwin" && <> (press Cmd+Space, type "Terminal", press Enter)</>}.</li>
+                    <li>Paste this command, press Enter, and type your computer password when asked:</li>
+                  </ol>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <code className="rounded-lg bg-gray-900 px-3 py-2 font-mono text-xs text-gray-100">{UNIX_INSTALL_COMMAND}</code>
+                    <button onClick={() => navigator.clipboard.writeText(UNIX_INSTALL_COMMAND).then(() => setCopied(true))} className={linkBtn}>{copied ? "Copied" : "Copy"}</button>
+                  </div>
+                  <p className="mt-2 text-sm text-gray-600">This page moves on by itself a few minutes after the agent connects.</p>
+                </>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <button onClick={downloadAgent} disabled={!!busy} className={primaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button>
                 <button onClick={() => run("agent", () => setOnboardingStep("agent", true))} disabled={!!busy} className={linkBtn}>I've done this</button>
               </div>
             </div>
             <div className="mt-3 rounded-xl border border-green-200 bg-green-50 p-4">
-              <p className="text-sm text-green-950"><strong>Please keep your computer online after installing the agent.</strong> We will be installing your antivirus and backup for you.</p>
-              <details className="mt-2">
-                <summary className={`${linkBtn} cursor-pointer`}>If you want to install them manually, click here</summary>
+              {autoNames
+                ? <p className="text-sm text-green-950"><strong>Please keep your computer online after installing the agent.</strong> We will be installing your {autoNames} for you.{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}{manualNames && <> Your {manualNames} is set up with the steps below.</>}</p>
+                : <p className="text-sm text-green-950"><strong>After installing the agent,</strong> install your antivirus and set up your backup with the steps below.</p>}
+              <details className="mt-2" open={Boolean(manualNames)}>
+                <summary className={`${linkBtn} cursor-pointer`}>{manualNames ? "Show the steps" : "If you want to install them manually, click here"}</summary>
                 <ul className="mt-3 space-y-3">
-                  {manualSteps.map(({ key, title, body, action }) => (
+                  {manualSteps.filter(({ key }) => !manualNames || !auto.some((done) => done === key)).map(({ key, title, body, action }) => (
                     <li key={key} className="rounded-lg border border-green-200 bg-white p-3">
                       <h3 className="text-sm font-semibold text-black">{title}</h3>
                       <p className="mt-1 text-sm text-gray-600">{body}</p>

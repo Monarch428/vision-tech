@@ -25,7 +25,10 @@ Object.assign(process.env, {
   RMM_WRITE_ALLOWED_SITE_IDS: '73',
   RMM_SCRIPT_RESTART_ID: '81',
   RMM_SCRIPT_CLEANUP_ID: '11',
-  RMM_SCRIPT_ANTIVIRUS_INSTALL_ID: '', RMM_SCRIPT_BACKUP_INSTALL_ID: '', // switched on by the test that covers them
+  // Switched on by the test that covers them.
+  RMM_SCRIPT_ANTIVIRUS_INSTALL_ID: '', RMM_SCRIPT_BACKUP_INSTALL_ID: '',
+  RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_MAC: '', RMM_SCRIPT_BACKUP_INSTALL_ID_MAC: '',
+  RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_LINUX: '', RMM_SCRIPT_BACKUP_INSTALL_ID_LINUX: '',
   RMM_WEB_URL: 'https://rmm.example.test',
   CONFIG_ENCRYPTION_KEY: 'test-encryption-key',
   PAYPAL_CLIENT_ID: 'test',
@@ -84,12 +87,16 @@ Object.assign(tacticalService, {
   getAgentChecks: async () => [],
   getAgentSoftware: async () => [{ name: 'Test App', version: '1.0', publisher: 'Test', install_date: '2026-01-01', size: '1 MB', uninstall: 'C:\\secret.exe' }],
   getAgentWinUpdates: async () => [],
-  generateInstaller: async ({ client, site }) => {
+  generateInstaller: async ({ client, site, plat = 'windows', goarch = 'amd64' }) => {
     fake.calls.push(['generateInstaller', site]);
     return {
-      cmd: `tacticalagent-v2.12.0-windows-amd64.exe /VERYSILENT /SUPPRESSMSGBOXES && "C:\\Program Files\\TacticalAgent\\tacticalrmm.exe" -m install --client-id ${client} --site-id ${site} --auth TOKEN`,
-      url: 'https://example.test/agent?sig=a%2Fb',
+      cmd: `tacticalagent-v2.12.0-${plat}-${goarch}${plat === 'windows' ? '.exe' : ''} /VERYSILENT /SUPPRESSMSGBOXES && "C:\\Program Files\\TacticalAgent\\tacticalrmm.exe" -m install --client-id ${client} --site-id ${site} --auth TOKEN`,
+      url: `https://example.test/agent?sig=a%2Fb&arch=${goarch}&plat=${plat}`,
     };
+  },
+  generateLinuxInstallScript: async ({ site }) => {
+    fake.calls.push(['generateLinuxInstallScript', site]);
+    return `#!/usr/bin/env bash\nif [[ $DISPLAY ]]; then exit 1; fi\nsiteID='${site}'\n/usr/local/bin/tacticalagent -m install -auth TOKEN\n`;
   },
   // Set fake.exeUnavailable to make Tactical refuse to build the .exe.
   generateInstallerFile: async ({ site }) => {

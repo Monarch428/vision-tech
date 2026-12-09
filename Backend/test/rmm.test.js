@@ -60,11 +60,11 @@ test('installers always use the customer Site, even if the browser sends another
 });
 
 test('the Windows download is one file that installs and enrols in the customer Site', async () => {
-  const download = async (token = t.tokens.user) => {
+  const download = async (body = {}) => {
     const res = await fetch(`${t.baseUrl}/devices/installer-file`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ siteId: t.OTHER_SITE, plat: 'linux' }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t.tokens.user}` },
+      body: JSON.stringify({ siteId: t.OTHER_SITE, ...body }),
     });
     return { status: res.status, type: res.headers.get('content-type'), name: res.headers.get('content-disposition'), file: Buffer.from(await res.arrayBuffer()) };
   };
@@ -87,6 +87,24 @@ test('the Windows download is one file that installs and enrols in the customer 
   assert.match(script, new RegExp(`-m install --client-id \\d+ --site-id ${t.TEST_SITE} --auth TOKEN`));
   assert.ok(script.includes('cd /d "%TEMP%"'));
   assert.ok(script.includes('sig=a%%2Fb'), 'percent signs in the address are doubled for a script file');
+
+  // macOS: a script for "sudo bash" that picks the Mac's own processor type.
+  const mac = await download({ plat: 'darwin', arch: 'amd64' });
+  assert.equal(mac.status, 200);
+  assert.match(mac.name, /NVT-Essentials-Agent-Setup\.sh/);
+  const macScript = mac.file.toString();
+  assert.ok(macScript.startsWith('#!/bin/bash\n'));
+  assert.ok(macScript.includes('arch=${ARCH}&plat=darwin"'));
+  assert.match(macScript, new RegExp(`\\n"\\$WORK/tacticalagent" -m install --client-id \\d+ --site-id ${t.TEST_SITE} --auth TOKEN\\n`));
+
+  // Linux: Tactical's own script, made to work from a desktop terminal too.
+  t.fake.calls.length = 0;
+  const linux = await download({ plat: 'linux' });
+  assert.equal(linux.status, 200);
+  assert.match(linux.name, /NVT-Essentials-Agent-Setup\.sh/);
+  assert.ok(linux.file.toString().startsWith('#!/usr/bin/env bash\nunset DISPLAY\nif [[ $DISPLAY ]]'));
+  assert.deepEqual(t.fake.calls, [['generateLinuxInstallScript', t.TEST_SITE]]);
+  assert.equal((await download({ plat: 'solaris' })).status, 400);
 
   // The same limits as the command: plan size, and payment.
   await UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'free' } });
@@ -162,7 +180,7 @@ test('antivirus and backup are installed automatically on a new customer compute
   const newPc = (id, extra = {}) => ({ agent_id: id, hostname: id, site: t.TEST_SITE, site_name: 'Test Site', plat: 'windows', status: 'online', ...extra });
   // Linking starts a background sync; let it finish so each sync here sees the agents just added.
   const sync = async () => { await syncRmmDevices(); await syncRmmDevices({ force: true }); };
-  const installs = () => t.fake.calls.filter((c) => c[0] === 'runScript' && [95, 96].includes(c[2])).map((c) => `${c[1]}:${c[2]}`);
+  const installs = () => t.fake.calls.filter((c) => c[0] === 'runScript' && [95, 96, 97].includes(c[2])).map((c) => `${c[1]}:${c[2]}`);
   const customer = (set) => UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'business-office', computers: 10, ...set } });
   const state = async (agentId) => (await RmmDevice.findOne({ agentId }).lean()).autoInstall;
   try {
@@ -184,7 +202,8 @@ test('antivirus and backup are installed automatically on a new customer compute
     assert.deepEqual([(await state('AV-NEW')).antivirus.status, (await state('AV-NEW')).backup.status], ['started', 'started']);
     const record = await DeviceAntivirus.findOne({ user: t.ids.user }).lean();
     assert.deepEqual([record.installStatus, record.hostname], ['installing', 'AV-NEW']);
-    // Computers that were already there (TEST-PC, AV-OLD-ACCOUNT) and Macs are never touched.
+    // Computers that were already there (TEST-PC, AV-OLD-ACCOUNT) are never touched,
+    // nor is a Mac while no Mac script is configured.
     for (const untouched of ['A-TEST-WIN', 'AV-OLD-ACCOUNT', 'AV-MAC']) {
       assert.equal((await state(untouched))?.antivirus?.status ?? null, null, untouched);
     }
@@ -197,16 +216,24 @@ test('antivirus and backup are installed automatically on a new customer compute
     await sync();
     assert.deepEqual(installs().slice(2), ['AV-OFFLINE:95', 'AV-OFFLINE:96']);
 
+    // macOS and Linux have their own scripts.
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_MAC = '97';
+    t.fake.agents.push(newPc('AV-MAC-2', { plat: 'darwin' }), newPc('AV-LINUX', { plat: 'linux' }));
+    await sync();
+    assert.deepEqual(installs().slice(4), ['AV-MAC-2:97']);
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_MAC = '';
+
     // Only the scripts that are configured are run; with none, nothing is queued.
     process.env.RMM_SCRIPT_BACKUP_INSTALL_ID = '';
     t.fake.agents.push(newPc('AV-ONLY'));
     await sync();
-    assert.deepEqual(installs().slice(4), ['AV-ONLY:95']);
+    assert.deepEqual(installs().slice(5), ['AV-ONLY:95']);
     process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';
     t.fake.agents.push(newPc('AV-DISABLED'));
     await sync();
-    assert.equal(installs().length, 5);
+    assert.equal(installs().length, 6);
   } finally {
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_MAC = '';
     process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';
     process.env.RMM_SCRIPT_BACKUP_INSTALL_ID = '';
     t.fake.agents.splice(0, t.fake.agents.length, ...t.fake.agents.filter((a) => !a.agent_id.startsWith('AV-')));

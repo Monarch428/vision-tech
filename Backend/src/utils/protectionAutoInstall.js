@@ -9,8 +9,8 @@ const systemLogger = require('./systemLogger');
 // Installs the antivirus (Bitdefender) and the backup (Axcient) on a customer's
 // computer once its RMM agent has connected, so the customer only has to
 // install the agent. The installing is done by NVT's own deployment scripts in
-// Tactical RMM's Script Manager; this only starts them. A script that is not
-// configured here is not run.
+// Tactical RMM's Script Manager; this only starts them. Each system has its own
+// scripts (Windows, macOS, Linux); one that is not configured here is not run.
 //
 // Only computers that enrol after this is switched on are touched, and only
 // for paying customers who came through the sign-up flow: a computer that was
@@ -21,13 +21,20 @@ const INSTALLS = {
 };
 const MAX_ATTEMPTS = 3;
 
-const scriptId = (kind) => Number(process.env[INSTALLS[kind].env]) || null;
-const configured = () => Object.keys(INSTALLS).filter(scriptId);
+// Windows uses the plain setting; macOS and Linux add _MAC / _LINUX.
+const SUFFIX = { windows: '', darwin: '_MAC', linux: '_LINUX' };
+const scriptId = (kind, platform) => (platform in SUFFIX ? Number(process.env[INSTALLS[kind].env + SUFFIX[platform]]) || null : null);
+const configured = (platform) => Object.keys(INSTALLS).filter((kind) => scriptId(kind, platform));
+
+// What is installed automatically on each system, e.g. { windows: ['antivirus',
+// 'backup'], darwin: ['antivirus'], linux: [] }. The setup page uses it to tell
+// the customer what they still have to do themselves.
+const autoInstallsByPlatform = () => Object.fromEntries(Object.keys(SUFFIX).map((platform) => [platform, configured(platform)]));
 
 // Called by the device sync for an agent it has just seen for the first time.
 const queueProtectionInstall = async (agentId, platform, user) => {
-  const kinds = configured();
-  if (!kinds.length || platform !== 'windows') return;
+  const kinds = configured(platform);
+  if (!kinds.length) return;
   if (!user?.onboarding?.required || !isPaid(user)) return;
   await RmmDevice.updateOne(
     { agentId },
@@ -48,21 +55,20 @@ const trackAntivirus = async (device) => {
 // handed to staff. The scripts take several minutes and are not waited for:
 // their result is in Tactical RMM's history for the computer.
 const installPendingProtection = async () => {
-  const kinds = configured();
-  if (!kinds.length) return;
   const devices = await RmmDevice.find({
-    $or: kinds.map((kind) => ({ [`autoInstall.${kind}.status`]: 'pending' })),
+    $or: Object.keys(INSTALLS).map((kind) => ({ [`autoInstall.${kind}.status`]: 'pending' })),
     removedAt: null, overLimit: false, status: 'online', user: { $ne: null },
   });
 
   const scripts = {}; // Tactical's own settings for each script (its variables and time limit)
   for (const device of devices.filter((d) => isSiteWritable(d.siteId))) {
     const name = String(device.hostname || device.agentId).replace(/[<>&]/g, '');
-    for (const kind of kinds.filter((k) => device.autoInstall[k].status === 'pending')) {
+    for (const kind of configured(device.platform).filter((k) => device.autoInstall[k].status === 'pending')) {
       const { label } = INSTALLS[kind];
       const attempts = device.autoInstall[kind].attempts + 1;
       try {
-        const script = scripts[kind] || (scripts[kind] = await tacticalService.getScript(scriptId(kind)));
+        const id = scriptId(kind, device.platform);
+        const script = scripts[id] || (scripts[id] = await tacticalService.getScript(id));
         await tacticalService.runScript(device.agentId, script.id, script.args || [], script.default_timeout || 900, script.env_vars || []);
         device.autoInstall[kind] = { status: 'started', attempts, lastAttemptAt: new Date(), error: null };
         await device.save();
@@ -84,4 +90,4 @@ const installPendingProtection = async () => {
   }
 };
 
-module.exports = { queueProtectionInstall, installPendingProtection };
+module.exports = { queueProtectionInstall, installPendingProtection, autoInstallsByPlatform };

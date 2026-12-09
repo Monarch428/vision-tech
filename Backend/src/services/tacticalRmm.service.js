@@ -32,6 +32,30 @@ exports.generateInstallerFile = async ({ client, site, goarch = 'amd64', agentty
   return file;
 };
 
+// Tactical's own Linux install script (downloads the agent and the remote
+// control agent, enrols the computer in `site`, creates the system service).
+exports.generateLinuxInstallScript = async ({ client, site, goarch = 'amd64', agenttype = 'workstation' }) => {
+  const { data } = await rmm.post('/agents/installer/', {
+    installMethod: 'bash',
+    client: Number(client),
+    site: Number(site),
+    expires: 1,
+    agenttype,
+    api: process.env.TACTICALRMM_BASE_URL,
+    fileName: `trmm-client${client}-site${site}-${agenttype}-${goarch}.sh`,
+    goarch,
+    ping: 0,
+    plat: 'linux',
+    power: 0,
+    rdp: 0,
+  }, { responseType: 'text', transformResponse: (body) => body });
+  const script = String(data);
+  if (!script.startsWith('#!') || !script.includes('-m install')) {
+    throw new Error(`Tactical RMM did not return an install script: ${script.slice(0, 200)}`);
+  }
+  return script;
+};
+
 exports.listAgentsByClient = async (clientId, { detail = true } = {}) => {
   const response = await rmm.get(`/agents/?client=${Number(clientId)}${detail ? '&detail=true' : ''}`);
   return response.data;

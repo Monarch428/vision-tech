@@ -275,30 +275,22 @@ exports.generateInstaller = async (req, res) => {
   }
 };
 
-// POST /devices/installer-file — the Windows agent as one file the customer
-// opens: it installs the agent and enrols the computer in their Site. Tactical
-// builds that .exe; if it cannot, a small script that does the same is sent.
-exports.downloadInstaller = async (req, res) => {
+// The Windows installer: Tactical builds one .exe; if it cannot, a small script
+// that does the same is sent.
+const windowsInstallerFile = async (req, options, siteId) => {
   try {
-    const { agentType, arch = 'amd64', rdp, ping } = req.body;
-    req.body.plat = 'windows';
-    const siteId = await installerSite(req);
-
-    const options = {
-      client: getRmmClientId(), site: siteId, plat: 'windows', goarch: arch,
-      agenttype: agentType || 'workstation', rdp: rdp ?? 0, ping: ping ?? 0,
-    };
-
-    let file;
-    let kind = 'exe';
-    try {
-      file = await tacticalService.generateInstallerFile(options);
-    } catch (error) {
-      const command = oneLineInstall(await tacticalService.generateInstaller(options), 'windows');
-      if (!command) throw error;
-      kind = 'bat';
-      // Asks for administrator rights (the agent needs them), then installs.
-      file = Buffer.from([
+    return { kind: 'exe', file: await tacticalService.generateInstallerFile(options) };
+  } catch (error) {
+    const command = oneLineInstall(await tacticalService.generateInstaller(options), 'windows');
+    if (!command) throw error;
+    await systemLogger({
+      type: 'warning', action: 'RMM_INSTALLER_EXE_UNAVAILABLE', user: req.user?._id, userEmail: req.user?.email,
+      details: `Sent the script installer for site #${siteId} instead: ${error.message}`.slice(0, 500), module: 'rmm',
+    });
+    // Asks for administrator rights (the agent needs them), then installs.
+    return {
+      kind: 'bat',
+      file: Buffer.from([
         '@echo off',
         'net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -FilePath \'%~f0\' -Verb RunAs" & exit /b)',
         'echo Installing the NVT Essentials agent. Please keep this window open...',
@@ -308,21 +300,90 @@ exports.downloadInstaller = async (req, res) => {
         'echo. & echo Done. This computer will appear in your account in a few minutes.',
         'timeout /t 8 >nul',
         '',
-      ].join('\r\n'));
-      await systemLogger({
-        type: 'warning', action: 'RMM_INSTALLER_EXE_UNAVAILABLE', user: req.user?._id, userEmail: req.user?.email,
-        details: `Sent the script installer for site #${siteId} instead: ${error.message}`.slice(0, 500), module: 'rmm',
-      });
-    }
+      ].join('\r\n')),
+    };
+  }
+};
+
+// The Linux installer is Tactical's own script. It refuses to run from a desktop
+// session ("Display detected"), and its own advice for that is to unset DISPLAY,
+// so that is done for the customer.
+const linuxInstallerFile = async (options) => {
+  const script = await tacticalService.generateLinuxInstallScript(options);
+  const firstLineEnd = script.indexOf('\n') + 1;
+  return { kind: 'sh', file: Buffer.from(`${script.slice(0, firstLineEnd)}unset DISPLAY\n${script.slice(firstLineEnd)}`) };
+};
+
+// macOS has no script from Tactical, only the agent and its install options.
+// The Mac's own processor type is used, because a browser cannot tell an Apple
+// silicon Mac from an Intel one.
+const macInstallerFile = async (options) => {
+  const result = await tacticalService.generateInstaller(options);
+  const installArgs = (String(result.cmd || '').match(/-m install .*/) || [])[0];
+  const url = String(result.url || '');
+  // Both go into a shell script, so only plain addresses and options are accepted.
+  if (!/^https:\/\/[\w.\-/?=&%:]+$/.test(url) || !/[?&]arch=(amd64|arm64)(&|$)/.test(url) || !/^[\w .:/\-]+$/.test(installArgs || '')) {
+    throw new Error('Tactical RMM did not return a usable macOS installer.');
+  }
+  return {
+    kind: 'sh',
+    file: Buffer.from([
+      '#!/bin/bash',
+      '# NVT Essentials management agent for macOS.',
+      'if [ "$(id -u)" -ne 0 ]; then',
+      '  echo "Please run this with sudo:  sudo bash \\"$0\\""',
+      '  exit 1',
+      'fi',
+      'case "$(uname -m)" in arm64) ARCH=arm64 ;; *) ARCH=amd64 ;; esac',
+      // The agent copies itself to /opt/tacticalagent and creates its own
+      // service, so the download is only needed until it has finished.
+      'WORK="$(mktemp -d)" || exit 1',
+      'trap \'rm -rf "$WORK"\' EXIT',
+      'echo "Downloading the NVT Essentials agent..."',
+      `if ! curl -fsSL -o "$WORK/tacticalagent" "${url.replace(/([?&]arch=)(amd64|arm64)/, '$1${ARCH}')}"; then`,
+      '  echo "The download did not finish. Please check your internet connection and try again."',
+      '  exit 1',
+      'fi',
+      'chmod +x "$WORK/tacticalagent"',
+      'echo "Installing..."',
+      `"$WORK/tacticalagent" ${installArgs}`,
+      // The agent reports success even when its last steps failed, so check.
+      'if [ ! -x /opt/tacticalagent/tacticalagent ] || [ ! -f /Library/LaunchDaemons/tacticalagent.plist ]; then',
+      '  echo "The installation did not finish. Please contact NVT support."',
+      '  exit 1',
+      'fi',
+      'echo "Done. This computer will appear in your account in a few minutes."',
+      '',
+    ].join('\n')),
+  };
+};
+
+const INSTALLER_TYPES = { exe: 'application/vnd.microsoft.portable-executable', bat: 'application/x-bat', sh: 'application/x-sh' };
+
+// POST /devices/installer-file — the agent as one file for the customer's
+// computer, already tied to their Site. Windows: a program to open. macOS and
+// Linux: a script to run with "sudo bash".
+exports.downloadInstaller = async (req, res) => {
+  try {
+    const { plat = 'windows', agentType, arch = 'amd64', rdp, ping } = req.body;
+    const siteId = await installerSite(req);
+
+    const options = {
+      client: getRmmClientId(), site: siteId, plat, goarch: arch,
+      agenttype: agentType || 'workstation', rdp: rdp ?? 0, ping: ping ?? 0,
+    };
+    const { kind, file } = plat === 'windows' ? await windowsInstallerFile(req, options, siteId)
+      : plat === 'linux' ? await linuxInstallerFile(options)
+        : await macInstallerFile(options);
 
     await systemLogger({
       type: 'info', action: 'RMM_INSTALLER_CREATED', user: req.user?._id, userEmail: req.user?.email,
-      details: `Installer file (${kind}) for site #${siteId} (windows/${arch}), valid 1 hour`,
+      details: `Installer file (${kind}) for site #${siteId} (${plat}/${arch}), valid 1 hour`,
       module: 'rmm', ipAddress: req.ip,
     });
 
     res.set({
-      'Content-Type': kind === 'exe' ? 'application/vnd.microsoft.portable-executable' : 'application/x-bat',
+      'Content-Type': INSTALLER_TYPES[kind],
       'Content-Disposition': `attachment; filename="NVT-Essentials-Agent-Setup.${kind}"`,
       'Cache-Control': 'private, no-store, max-age=0', // carries an install token
     });

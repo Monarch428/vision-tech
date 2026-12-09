@@ -63,6 +63,8 @@ const getOnboardingState = async (userId) => {
       ? { ticketNumber: ticket.ticketNumber, status: ticket.status, preferredAt: ob.technician.preferredAt, phone: ob.technician.phone }
       : null,
     completed,
+    // Required here, not at the top: that module needs isPaid from this one.
+    autoInstall: require('./protectionAutoInstall').autoInstallsByPlatform(),
   };
 };
 

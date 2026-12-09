@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getDevices } from "../services/user/rmm.service";
 import { getBitdefenderDownloadLink } from "../services/user/selfhelp.service";
-import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, type Platform } from "../utils/installer";
+import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, UNIX_INSTALL_COMMAND, type Platform } from "../utils/installer";
 
 type SetupDownload = { rmmUrl: string; rmmFileName?: string; bitdefenderUrl: string | null; platform: Platform };
 
@@ -65,6 +65,7 @@ export default function RmmOnboarding() {
       </> : <>
         <p className="mt-3 text-sm text-slate-700">Your {platformName[setup.platform]} installers are ready. Download them, then run the RMM installer followed by the Bitdefender installer.</p>
         {setup.platform === "windows" && <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><strong>Windows SmartScreen:</strong> select <strong>More info</strong>, then <strong>Run anyway</strong>. When Windows asks for administrator permission, select <strong>Yes</strong>.</div>}
+        {setup.platform !== "windows" && <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">To run the RMM installer, open <strong>Terminal</strong>, paste this command and press Enter: <code className="mt-2 block rounded-lg bg-slate-900 px-3 py-2 font-mono text-xs text-slate-100">{UNIX_INSTALL_COMMAND}</code></div>}
         {warning && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>}
         <div className="mt-5 flex flex-wrap gap-3"><button onClick={startDownloads} className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white">{setup.bitdefenderUrl ? "Download RMM & Bitdefender" : "Download RMM agent"}</button><button onClick={postpone} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700">I’ll do this later</button></div>
       </>}

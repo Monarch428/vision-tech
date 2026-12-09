@@ -6,7 +6,7 @@ import DeviceDetailsModal from "../../components/DeviceDetailsModal";
 import type { Device, DeviceLimit, GenerateInstallerPayload } from "../../services/user/rmm.service";
 import { currentUserRole } from "../../services/admin/userManagement.service";
 import { getErrorMessage } from "../../utils/errors";
-import { download, prepareAgentDownload } from "../../utils/installer";
+import { download, prepareAgentDownload, UNIX_INSTALL_COMMAND } from "../../utils/installer";
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 
@@ -203,7 +203,8 @@ function getRunInstructions(plat: GenerateInstallerPayload["plat"]): {
     return {
       terminalName: "Terminal",
       steps: [
-        "Open a terminal on the machine (directly or over SSH).",
+        "Click Download Installer below, on the machine you are adding.",
+        "Open a terminal on that machine.",
         "Copy the command below.",
         "Paste it in and press Enter. It may ask for your password.",
         "Wait about a minute for it to finish.",
@@ -215,6 +216,7 @@ function getRunInstructions(plat: GenerateInstallerPayload["plat"]): {
   return {
     terminalName: "Terminal",
     steps: [
+      "Click Download Installer below, on the Mac you are adding.",
       'Press Cmd+Space, type "Terminal", press Enter to open it.',
       "Copy the command below.",
       "Paste it in and press Enter. It may ask for your password.",
@@ -424,6 +426,14 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
   const handleGenerate = async () => {
     setError(null);
     setSubmitting(true);
+    // macOS and Linux run the downloaded installer script; only Windows also
+    // has a command from the server.
+    if (plat !== "windows") {
+      setResult({ cmd: UNIX_INSTALL_COMMAND });
+      setStep("result");
+      setSubmitting(false);
+      return;
+    }
     try {
       const data = await generateInstaller({
         plat,
@@ -449,8 +459,6 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
 
   const installCommand: string | null =
     result?.cmd ?? result?.command ?? result?.installCommand ?? null;
-  const downloadUrl: string | null =
-    result?.url ?? result?.downloadUrl ?? result?.download_url ?? null;
 
   const [downloading, setDownloading] = useState(false);
   const handleDownloadInstaller = async () => {
@@ -579,7 +587,7 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
             <p className="text-sm text-gray-600 mb-4">
               {plat === "windows"
                 ? "Easiest: download the installer below and open it on the new device. Or run this command there instead — either takes about a minute."
-                : "Run this on the new device to add it — takes about a minute."}
+                : "Download the installer on the new device, then run this command there — takes about a minute."}
             </p>
 
             <p className="text-sm text-gray-800 font-semibold mb-3">Install command:</p>
@@ -632,25 +640,14 @@ function AddDeviceModal({ onClose, onDeviceLikelyAdded }: { onClose: () => void;
                   {copied ? "Copied!" : "Copy Command"}
                 </button>
               )}
-              {plat === "windows" ? (
-                // The plain agent file installs nothing when opened by hand, so
-                // Windows gets the one-file installer instead.
-                <button
-                  onClick={handleDownloadInstaller}
-                  disabled={downloading}
-                  className="flex-1 flex items-center justify-center gap-1.5 border border-gray-300 text-gray-800 font-medium text-xs py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-60"
-                >
-                  {downloading ? "Preparing…" : "Download Installer"}
-                </button>
-              ) : downloadUrl && (
-                <a href={downloadUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex-1 flex items-center justify-center gap-1.5 border border-gray-300 text-gray-800 font-medium text-xs py-2 rounded-lg hover:bg-gray-50 transition-colors"
-                >
-                  Download Agent
-                </a>
-              )}
+              {/* The plain agent file installs nothing when opened by hand; this one does. */}
+              <button
+                onClick={handleDownloadInstaller}
+                disabled={downloading}
+                className="flex-1 flex items-center justify-center gap-1.5 border border-gray-300 text-gray-800 font-medium text-xs py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-60"
+              >
+                {downloading ? "Preparing…" : "Download Installer"}
+              </button>
             </div>
             {error && <p className="text-xs text-red-600 mb-3">{error}</p>}
 

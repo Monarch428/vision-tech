@@ -1,4 +1,4 @@
-import { generateInstaller, getInstallerFile, type GenerateInstallerPayload } from "../services/user/rmm.service";
+import { getInstallerFile, type GenerateInstallerPayload } from "../services/user/rmm.service";
 
 // Picking and starting the right installer download for this computer.
 // Shared by the first-device prompt and the new-customer setup page.
@@ -20,15 +20,12 @@ export const detectInstaller = (): GenerateInstallerPayload => {
 export const platformName: Record<Platform, string> = { windows: "Windows", darwin: "macOS", linux: "Linux" };
 export const bitdefenderPlatform: Record<Platform, "windows" | "mac" | "linux"> = { windows: "windows", darwin: "mac", linux: "linux" };
 
-// Where to get the agent for this computer. On Windows it is a single file the
-// customer opens; elsewhere it is Tactical's own download.
-export const prepareAgentDownload = async (payload: GenerateInstallerPayload): Promise<{ url: string; fileName?: string }> => {
-  if (payload.plat === "windows") return getInstallerFile(payload);
-  const result = await generateInstaller(payload);
-  const url = result.url || result.downloadUrl;
-  if (!url) throw new Error("The installer could not be prepared. Please try again shortly.");
-  return { url };
-};
+// The agent for this computer as one downloaded file: a program to open on
+// Windows, a script to run in Terminal on macOS and Linux.
+export const prepareAgentDownload = (payload: GenerateInstallerPayload): Promise<{ url: string; fileName?: string }> => getInstallerFile(payload);
+
+// What to paste into Terminal after the download on macOS and Linux.
+export const UNIX_INSTALL_COMMAND = "sudo bash ~/Downloads/NVT-Essentials-Agent-Setup.sh";
 
 export const download = (url: string, fileName?: string) => {
   const anchor = document.createElement("a");
