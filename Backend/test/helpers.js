@@ -25,6 +25,7 @@ Object.assign(process.env, {
   RMM_WRITE_ALLOWED_SITE_IDS: '73',
   RMM_SCRIPT_RESTART_ID: '81',
   RMM_SCRIPT_CLEANUP_ID: '11',
+  RMM_SCRIPT_ANTIVIRUS_INSTALL_ID: '', RMM_SCRIPT_BACKUP_INSTALL_ID: '', // switched on by the test that covers them
   RMM_WEB_URL: 'https://rmm.example.test',
   CONFIG_ENCRYPTION_KEY: 'test-encryption-key',
   PAYPAL_CLIENT_ID: 'test',
@@ -102,7 +103,8 @@ Object.assign(tacticalService, {
     fake.sites.push(site);
     return site;
   },
-  runScript: async (agentId, scriptId, args) => { fake.calls.push(['runScript', agentId, scriptId, args]); return 'ok'; },
+  getScript: async (id) => ({ id: Number(id), args: [], default_timeout: 1800, env_vars: [`KEY_${id}={{global.KEY}}`] }),
+  runScript: async (agentId, scriptId, args, timeout, envVars) => { fake.calls.push(['runScript', agentId, scriptId, args, ...(envVars?.length ? [envVars] : [])]); return 'ok'; },
   runCommand: async () => { throw new Error('runCommand must never be called'); },
   uninstallAgent: async (agentId) => { fake.calls.push(['uninstallAgent', agentId]); },
 });

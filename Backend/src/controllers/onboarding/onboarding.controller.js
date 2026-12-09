@@ -5,6 +5,7 @@ const { isStaff } = require('../../middleware/auth.middleware');
 const { emailUser } = require('../../utils/paymentNotifications');
 const notifyStaff = require('../../utils/notifyStaff');
 const systemLogger = require('../../utils/systemLogger');
+const { syncRmmDevices } = require('../../cron/rmmDeviceSync');
 
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -21,10 +22,22 @@ const loadPaidCustomer = async (req, res) => {
 
 const sendState = async (req, res) => res.json({ success: true, onboarding: await getOnboardingState(req.user.id) });
 
-// GET /api/onboarding
+// The setup page asks every few seconds while the customer installs the agent.
+// The regular device sync runs every 2 minutes; while someone is waiting it is
+// brought forward (at most once per WAITING_SYNC_MS, for everyone together) so
+// the page moves on soon after the computer connects.
+const WAITING_SYNC_MS = 20 * 1000;
+let lastWaitingSync = 0;
+
+// GET /api/onboarding[?waiting=1]
 const getOnboarding = async (req, res) => {
   try {
-    await sendState(req, res);
+    const onboarding = await getOnboardingState(req.user.id);
+    if (req.query.waiting && onboarding.required && onboarding.paid && !onboarding.completed && Date.now() - lastWaitingSync > WAITING_SYNC_MS) {
+      lastWaitingSync = Date.now();
+      syncRmmDevices({ force: true }).catch(() => {}); // in the background; the next request sees the result
+    }
+    res.json({ success: true, onboarding });
   } catch (error) {
     fail(res, 500, error.message);
   }

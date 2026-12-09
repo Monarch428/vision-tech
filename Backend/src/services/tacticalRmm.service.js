@@ -83,7 +83,14 @@ exports.listSites = async (clientId) => {
   return Array.isArray(client?.sites) ? client.sites : [];
 };
 
-exports.runScript = async (agentId, scriptId, args = [], timeout = 90) => {
+// A script saved in Tactical's Script Manager, with its own variables and time limit.
+exports.getScript = async (scriptId) => {
+  const { data } = await rmm.get(`/scripts/${scriptId}/`);
+  return data;
+};
+
+// envVars: "NAME=value" lines; Tactical fills in {{global.x}} / {{client.x}} itself.
+exports.runScript = async (agentId, scriptId, args = [], timeout = 90, envVars = []) => {
   const { data } = await rmm.post(`/agents/${agentId}/runscript/`, {
     output: 'forget',
     emails: [],
@@ -92,7 +99,7 @@ exports.runScript = async (agentId, scriptId, args = [], timeout = 90) => {
     save_all_output: false,
     script: scriptId,
     args,
-    env_vars: [],
+    env_vars: envVars,
     run_as_user: false,
     timeout,
   });

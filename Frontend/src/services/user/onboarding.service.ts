@@ -19,8 +19,10 @@ export interface OnboardingState {
 
 type Reply = { success: boolean; onboarding: OnboardingState };
 
-export const getOnboarding = async (): Promise<OnboardingState> =>
-  (await API.get<Reply>("/onboarding")).data.onboarding;
+// waiting: the customer is on the setup page installing the agent, so the
+// server checks for their computer sooner than its regular schedule.
+export const getOnboarding = async (waiting = false): Promise<OnboardingState> =>
+  (await API.get<Reply>("/onboarding", waiting ? { params: { waiting: 1 } } : undefined)).data.onboarding;
 
 // Brings an account that signed up before this flow existed into it.
 export const startOnboarding = async (): Promise<OnboardingState> =>

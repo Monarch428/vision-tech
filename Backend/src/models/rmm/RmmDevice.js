@@ -3,6 +3,13 @@ const mongoose = require('mongoose');
 // One record per Tactical RMM agent in our Client, kept in sync by
 // src/cron/rmmDeviceSync.js. Ownership comes from the agent's Site, which is
 // linked to a user (user.rmm.siteId).
+const autoInstallState = {
+  status: { type: String, enum: ['pending', 'started', 'failed', null], default: null },
+  attempts: { type: Number, default: 0 },
+  lastAttemptAt: { type: Date, default: null },
+  error: { type: String, default: null },
+};
+
 const rmmDeviceSchema = new mongoose.Schema(
   {
     agentId: { type: String, required: true, unique: true },
@@ -44,6 +51,14 @@ const rmmDeviceSchema = new mongoose.Schema(
     metricsUpdatedAt: { type: Date, default: null },
     // First alert evaluation for this device; problems found then are recorded without emails.
     alertsInitializedAt: { type: Date, default: null },
+
+    // Automatic antivirus and backup install (utils/protectionAutoInstall.js).
+    // status null = not part of it, which is every computer that was enrolled
+    // before it existed.
+    autoInstall: {
+      antivirus: autoInstallState,
+      backup: autoInstallState,
+    },
 
     overLimit: { type: Boolean, default: false },
     overLimitNotifiedAt: { type: Date, default: null },

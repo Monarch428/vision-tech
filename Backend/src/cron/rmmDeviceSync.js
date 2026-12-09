@@ -9,6 +9,7 @@ const notifyStaff = require('../utils/notifyStaff');
 const systemLogger = require('../utils/systemLogger');
 const { evaluateDeviceAlerts, resolveAlertsForRemovedDevices, notifyNewAlerts } = require('../utils/rmmAlerts');
 const { runExclusive, jobState } = require('../utils/jobLock');
+const { queueProtectionInstall, installPendingProtection } = require('../utils/protectionAutoInstall');
 
 // One server instance syncs at a time; a sync that died is retried after this long.
 const SYNC_JOB = 'rmm-device-sync';
@@ -172,7 +173,7 @@ const syncOnce = async () => {
     // Site names are unique within a Tactical RMM client; the agent list only carries the name.
     const siteIdByName = new Map(sites.map((s) => [s.name, s.id]));
     const users = await UserManagement.find({ 'rmm.siteId': { $in: sites.map((s) => s.id) } })
-      .select('name email plan computers rmm')
+      .select('name email plan computers rmm onboarding')
       .lean();
     const userBySite = new Map(users.map((u) => [u.rmm.siteId, u]));
 
@@ -181,7 +182,7 @@ const syncOnce = async () => {
       const siteId = siteIdByName.get(agent.site_name);
       if (!siteId) continue;
       seen.push(agent.agent_id);
-      await RmmDevice.updateOne(
+      const { upsertedCount } = await RmmDevice.updateOne(
         { agentId: agent.agent_id },
         {
           $set: {
@@ -199,6 +200,7 @@ const syncOnce = async () => {
         },
         { upsert: true }
       );
+      if (upsertedCount) await queueProtectionInstall(agent.agent_id, agent.plat, userBySite.get(siteId));
     }
 
     const gone = await RmmDevice.find({ agentId: { $nin: seen }, removedAt: null }).select('agentId').lean();
@@ -236,6 +238,11 @@ const syncOnce = async () => {
     for (const user of users) {
       await enforceDeviceLimit(user);
     }
+
+    // After the limit check, so a computer beyond the plan is not given antivirus or backup.
+    await installPendingProtection().catch((error) => systemLogger({
+      type: 'error', action: 'PROTECTION_AUTO_INSTALL_ERROR', details: error.message, module: 'rmm',
+    }));
 };
 
 // The Client ID is read on every run, so setting it in System Configuration

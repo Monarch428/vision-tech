@@ -114,6 +114,17 @@ export default function Onboarding() {
     })();
   }, [navigate]);
 
+  // While the customer is installing the agent, keep asking the server: as soon
+  // as the computer connects, the page moves on to "You're all set" by itself.
+  const waitingForAgent = Boolean(state?.paid && state.method && !state.completed);
+  useEffect(() => {
+    if (!waitingForAgent) return;
+    const timer = setInterval(() => {
+      getOnboarding(true).then((next) => { if (next.completed) setState(next); }).catch(() => {});
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [waitingForAgent]);
+
   const plan = tierFor(plans, choice);
   const total = plan ? totalFor(plan, choice.computers) : 0;
   const stage = !state?.paid ? 1 : !state.method ? 2 : 3;
@@ -318,7 +329,7 @@ export default function Onboarding() {
             <p className="mt-1 text-sm text-gray-500">One thing to install. We take care of the rest.</p>
             <div className="mt-4 rounded-xl border border-gray-200 p-4">
               <h2 className="text-sm font-semibold text-black">Install the NVT management agent</h2>
-              <p className="mt-1 text-sm text-gray-600">Download it for this {platformName[platform]} computer and open the file. {platform === "windows" && <>If Windows SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>, and answer <strong>Yes</strong> when asked for permission. </>}Setup finishes by itself a few minutes after the agent connects.</p>
+              <p className="mt-1 text-sm text-gray-600">Download it for this {platformName[platform]} computer and open the file. {platform === "windows" && <>If Windows SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>, and answer <strong>Yes</strong> when asked for permission. </>}This page moves on by itself a few minutes after the agent connects.</p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <button onClick={downloadAgent} disabled={!!busy} className={primaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button>
                 <button onClick={() => run("agent", () => setOnboardingStep("agent", true))} disabled={!!busy} className={linkBtn}>I've done this</button>

@@ -155,6 +155,67 @@ test('devices beyond the plan limit are flagged, newest first', async () => {
   await RmmDevice.deleteMany({ agentId: /^FAKE-/ });
 });
 
+test('antivirus and backup are installed automatically on a new customer computer, and only there', async () => {
+  const DeviceAntivirus = require('../src/models/tools/deviceAntivirus');
+  process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '95';
+  process.env.RMM_SCRIPT_BACKUP_INSTALL_ID = '96';
+  const newPc = (id, extra = {}) => ({ agent_id: id, hostname: id, site: t.TEST_SITE, site_name: 'Test Site', plat: 'windows', status: 'online', ...extra });
+  // Linking starts a background sync; let it finish so each sync here sees the agents just added.
+  const sync = async () => { await syncRmmDevices(); await syncRmmDevices({ force: true }); };
+  const installs = () => t.fake.calls.filter((c) => c[0] === 'runScript' && [95, 96].includes(c[2])).map((c) => `${c[1]}:${c[2]}`);
+  const customer = (set) => UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'business-office', computers: 10, ...set } });
+  const state = async (agentId) => (await RmmDevice.findOne({ agentId }).lean()).autoInstall;
+  try {
+    await link(t.TEST_SITE);
+
+    // An account that did not come through sign-up and payment is left alone.
+    await customer({});
+    t.fake.agents.push(newPc('AV-OLD-ACCOUNT'));
+    await sync();
+    assert.deepEqual(installs(), []);
+
+    // A paying customer: the computer that enrols now gets both, once.
+    await customer({ 'onboarding.required': true, 'onboarding.paidAt': new Date() });
+    t.fake.agents.push(newPc('AV-NEW'), newPc('AV-OFFLINE', { status: 'offline' }), newPc('AV-MAC', { plat: 'darwin' }));
+    await sync();
+    assert.deepEqual(installs(), ['AV-NEW:95', 'AV-NEW:96']);
+    // The script runs with the variables saved on it in Tactical.
+    assert.deepEqual(t.fake.calls.find((c) => c[0] === 'runScript' && c[2] === 95)[4], ['KEY_95={{global.KEY}}']);
+    assert.deepEqual([(await state('AV-NEW')).antivirus.status, (await state('AV-NEW')).backup.status], ['started', 'started']);
+    const record = await DeviceAntivirus.findOne({ user: t.ids.user }).lean();
+    assert.deepEqual([record.installStatus, record.hostname], ['installing', 'AV-NEW']);
+    // Computers that were already there (TEST-PC, AV-OLD-ACCOUNT) and Macs are never touched.
+    for (const untouched of ['A-TEST-WIN', 'AV-OLD-ACCOUNT', 'AV-MAC']) {
+      assert.equal((await state(untouched))?.antivirus?.status ?? null, null, untouched);
+    }
+
+    await sync();
+    assert.equal(installs().length, 2, 'not repeated on later syncs');
+
+    // The offline computer gets them when it comes online.
+    t.fake.agents.find((a) => a.agent_id === 'AV-OFFLINE').status = 'online';
+    await sync();
+    assert.deepEqual(installs().slice(2), ['AV-OFFLINE:95', 'AV-OFFLINE:96']);
+
+    // Only the scripts that are configured are run; with none, nothing is queued.
+    process.env.RMM_SCRIPT_BACKUP_INSTALL_ID = '';
+    t.fake.agents.push(newPc('AV-ONLY'));
+    await sync();
+    assert.deepEqual(installs().slice(4), ['AV-ONLY:95']);
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';
+    t.fake.agents.push(newPc('AV-DISABLED'));
+    await sync();
+    assert.equal(installs().length, 5);
+  } finally {
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';
+    process.env.RMM_SCRIPT_BACKUP_INSTALL_ID = '';
+    t.fake.agents.splice(0, t.fake.agents.length, ...t.fake.agents.filter((a) => !a.agent_id.startsWith('AV-')));
+    await DeviceAntivirus.deleteMany({ user: t.ids.user });
+    await UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'free', computers: 1 }, $unset: { onboarding: 1 } });
+    await sync();
+  }
+});
+
 test('alerts: silent baseline, then new problems, then auto-resolve', async () => {
   const device = await RmmDevice.create({
     agentId: 'ALERT-1', siteId: t.TEST_SITE, user: t.ids.user, hostname: 'alert-pc', status: 'online', lastSeen: new Date(),
