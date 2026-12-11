@@ -195,6 +195,18 @@ export default function Onboarding() {
     },
   ];
 
+  const manualInstalls = (
+    <ul className="mt-3 space-y-3">
+      {manualSteps.map(({ key, title, body, action }) => (
+        <li key={key} className="rounded-lg border border-green-200 bg-white p-3">
+          <h3 className="text-sm font-semibold text-black">{title}</h3>
+          <p className="mt-1 text-sm text-gray-600">{body}</p>
+          <div className="mt-3">{action}</div>
+        </li>
+      ))}
+    </ul>
+  );
+
   const technicianOffer = (
     <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 p-4">
       <p className="text-sm text-green-950"><strong>Stuck, or would rather not do this yourself?</strong> An NVT technician can finish any of these steps with you.</p>
@@ -264,6 +276,18 @@ export default function Onboarding() {
             <h1 className="text-xl font-semibold text-black">You're all set</h1>
             <p className="mt-1 text-sm text-gray-500">Your management agent is installed.{autoNames && <> Please keep your computer online — we will be installing your {autoNames} for you.</>}{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}{manualNames && <> You can set up your {manualNames} from Self-Help.</>}</p>
             <button onClick={() => navigate("/user/dashboard")} className={`${primaryBtn} mt-5`}>Go to my dashboard</button>
+            {/* The installers stay available after setup: to install by hand, or again. */}
+            <div className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-left">
+              <p className="text-sm font-semibold text-green-950">Installers</p>
+              <ul className="mt-3">
+                <li className="rounded-lg border border-green-200 bg-white p-3">
+                  <h3 className="text-sm font-semibold text-black">NVT management agent</h3>
+                  <p className="mt-1 text-sm text-gray-600">{platform === "windows" ? "Download and open the file." : <>Download it, then run <code className="font-mono text-xs">{UNIX_INSTALL_COMMAND}</code> in Terminal.</>}</p>
+                  <div className="mt-3"><button onClick={downloadAgent} disabled={!!busy} className={secondaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button></div>
+                </li>
+              </ul>
+              {manualInstalls}
+            </div>
           </section>
         ) : scheduling ? (
           /* ── Book or re-time a technician ────────────────────────────── */
@@ -362,18 +386,8 @@ export default function Onboarding() {
               {autoNames
                 ? <p className="text-sm text-green-950"><strong>Please keep your computer online after installing the agent.</strong> We will be installing your {autoNames} for you.{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}{manualNames && <> Your {manualNames} is set up with the steps below.</>}</p>
                 : <p className="text-sm text-green-950"><strong>After installing the agent,</strong> install your antivirus and set up your backup with the steps below.</p>}
-              <details className="mt-2" open={Boolean(manualNames)}>
-                <summary className={`${linkBtn} cursor-pointer`}>{manualNames ? "Show the steps" : "If you want to install them manually, click here"}</summary>
-                <ul className="mt-3 space-y-3">
-                  {manualSteps.filter(({ key }) => !manualNames || !auto.some((done) => done === key)).map(({ key, title, body, action }) => (
-                    <li key={key} className="rounded-lg border border-green-200 bg-white p-3">
-                      <h3 className="text-sm font-semibold text-black">{title}</h3>
-                      <p className="mt-1 text-sm text-gray-600">{body}</p>
-                      <div className="mt-3">{action}</div>
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              {!manualNames && <p className="mt-3 text-sm font-semibold text-green-950">If you want to install them manually:</p>}
+              {manualInstalls}
             </div>
             {state.technician && <p className="mt-4 text-sm text-gray-600">Technician appointment requested for {formatWhen(state.technician.preferredAt)} ({state.technician.ticketNumber}).</p>}
             {technicianOffer}

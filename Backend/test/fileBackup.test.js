@@ -70,7 +70,7 @@ test('a backup runs the RMM script with a one-time token and the free quota', as
   assert.equal(agentId, 'A-TEST-WIN');
   assert.equal(scriptId, 95);
   assert.ok(args.includes('-ApiUrl https://api.example.test'));
-  assert.ok(args.includes('-Folders Documents,Desktop'));
+  assert.ok(args.includes("-Folders 'Documents,Desktop'"));
   assert.ok(args.includes(`-MaxBytes ${500 * 1024 * 1024}`));
   // The token is stored hashed only.
   const doc = await FileBackup.findById(res.body.backup.id).select('+tokenHash').lean();
@@ -166,6 +166,6 @@ test('unfinished backups expire and weekly schedules start backups', async () =>
   assert.equal(set.status, 200);
   t.fake.calls.length = 0;
   assert.equal(await runScheduledBackups(), 1);
-  assert.ok(t.fake.calls[0][3].includes('-Folders Desktop'));
+  assert.ok(t.fake.calls[0][3].includes("-Folders 'Desktop'"));
   assert.equal(await runScheduledBackups(), 0, 'not again within a week');
 });

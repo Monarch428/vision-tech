@@ -113,7 +113,9 @@ const startFileBackup = async ({ agent, userId, folders, trigger = 'manual' }) =
     await tacticalService.runScript(agent.agent_id, scriptId, [
       `-ApiUrl ${apiUrl}`,
       `-Token ${token}`,
-      `-Folders ${chosen.join(',')}`,
+      // Quoted: Tactical runs the script as a PowerShell command, where a bare
+      // a,b,c is a list and is refused for this text parameter.
+      `-Folders '${chosen.join(',')}'`,
       `-MaxBytes ${maxBytes}`,
       `-PartBytes ${PART_BYTES}`,
     ], SCRIPT_TIMEOUT_S);
