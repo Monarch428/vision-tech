@@ -111,6 +111,8 @@ Object.assign(tacticalService, {
     return site;
   },
   getScript: async (id) => ({ id: Number(id), args: [], default_timeout: 1800, env_vars: [`KEY_${id}={{global.KEY}}`] }),
+  getAgentTasks: async (agentId) => fake.agentTasks?.[agentId] || [],
+  getAgentHistory: async (agentId) => fake.agentHistory?.[agentId] || [],
   runScript: async (agentId, scriptId, args, timeout, envVars) => { fake.calls.push(['runScript', agentId, scriptId, args, ...(envVars?.length ? [envVars] : [])]); return 'ok'; },
   runCommand: async () => { throw new Error('runCommand must never be called'); },
   uninstallAgent: async (agentId) => { fake.calls.push(['uninstallAgent', agentId]); },

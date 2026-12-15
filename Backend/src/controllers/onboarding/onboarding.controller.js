@@ -6,6 +6,7 @@ const { emailUser } = require('../../utils/paymentNotifications');
 const notifyStaff = require('../../utils/notifyStaff');
 const systemLogger = require('../../utils/systemLogger');
 const { syncRmmDevices } = require('../../cron/rmmDeviceSync');
+const { retryProtectionInstall, INSTALLS } = require('../../utils/protectionAutoInstall');
 
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -65,6 +66,21 @@ const setMethod = async (req, res) => {
     if (!user) return;
     user.onboarding.method = method;
     await user.save();
+    await sendState(req, res);
+  } catch (error) {
+    fail(res, 500, error.message);
+  }
+};
+
+// POST /api/onboarding/installs/:kind/retry
+// "Install it now" after the automatic antivirus or backup install failed.
+const retryInstall = async (req, res) => {
+  try {
+    const { kind } = req.params;
+    if (!Object.hasOwn(INSTALLS, kind)) return fail(res, 400, 'Unknown install.');
+    if (!(await loadPaidCustomer(req, res))) return;
+    if (!(await retryProtectionInstall(req.user.id, kind))) return fail(res, 409, 'There is no failed install to try again.');
+    syncRmmDevices({ force: true }).catch(() => {}); // starts it now, in the background
     await sendState(req, res);
   } catch (error) {
     fail(res, 500, error.message);
@@ -169,4 +185,4 @@ const requestTechnician = async (req, res) => {
   }
 };
 
-module.exports = { getOnboarding, startOnboarding, setMethod, setStep, requestTechnician };
+module.exports = { getOnboarding, startOnboarding, setMethod, setStep, retryInstall, requestTechnician };

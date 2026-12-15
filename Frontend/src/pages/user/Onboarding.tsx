@@ -11,7 +11,7 @@ import PayPalLoadStatus from "../../components/PayPalLoadStatus";
 import { usePaypalClientId } from "../../hooks/usePaypalClientId";
 import { choiceFromQuery, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
 import { getBitdefenderDownloadLink, getBitdefenderInstallStatus } from "../../services/user/selfhelp.service";
-import { getOnboarding, requestTechnician, setInstallMethod, setOnboardingStep, type InstallMethod, type OnboardingState, type OnboardingStep } from "../../services/user/onboarding.service";
+import { getOnboarding, requestTechnician, retryInstall, setInstallMethod, setOnboardingStep, type InstallMethod, type OnboardingState, type OnboardingStep } from "../../services/user/onboarding.service";
 import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, UNIX_INSTALL_COMMAND, type Platform } from "../../utils/installer";
 
 // New-customer flow after sign-up: payment → choose how to install → setup.
@@ -86,6 +86,7 @@ export default function Onboarding() {
   const [scheduling, setScheduling] = useState(false);
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
+  const [failureSeen, setFailureSeen] = useState("");
   const [appointment, setAppointment] = useState({ preferredAt: "", phone: "", notes: "" });
   const platform = detectInstaller().plat as Platform;
 
@@ -151,7 +152,7 @@ export default function Onboarding() {
         // Asks Bitdefender whether this computer has reported in yet.
         if (antivirusPending) await getBitdefenderInstallStatus().catch(() => null);
         const next = await getOnboarding(true);
-        setState((prev) => (prev && prev.completed === next.completed && JSON.stringify(prev.steps) === JSON.stringify(next.steps) ? prev : next));
+        setState((prev) => (prev && prev.completed === next.completed && JSON.stringify([prev.steps, prev.installs]) === JSON.stringify([next.steps, next.installs]) ? prev : next));
       } catch { /* try again on the next tick */ }
     }, 10000);
     return () => clearInterval(timer);
@@ -210,6 +211,44 @@ export default function Onboarding() {
     });
   };
 
+  // Installs that did not finish by themselves: shown in a pop-up with the
+  // ways to finish them, once per failure.
+  const failed = (["antivirus", "backup"] as const).filter((kind) => state?.installs?.[kind] === "failed");
+  const failedNames = failed.map((kind) => (kind === "antivirus" ? "antivirus (Bitdefender)" : "backup agent (Axcient)")).join(" and ");
+  const retryFailed = () => run("retry", async () => {
+    let next: OnboardingState | undefined;
+    for (const kind of failed) next = await retryInstall(kind);
+    return next;
+  });
+  const failurePopup = inSetup && failed.length > 0 && failureSeen !== failed.join() && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="install-failed-title">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <h2 id="install-failed-title" className="text-lg font-semibold text-black">Automatic install did not finish</h2>
+        <p className="mt-2 text-sm text-gray-600">Your {failedNames} {failed.length > 1 ? "were" : "was"} not installed automatically on your computer. Our team has been told. You can finish it here:</p>
+        <div className="mt-4 space-y-2">
+          <button onClick={retryFailed} disabled={!!busy} className={`${primaryBtn} w-full`}>{busy === "retry" ? "Starting…" : "Install it now"}</button>
+          {failed.includes("antivirus") && <button onClick={downloadAntivirus} disabled={!!busy} className={`${secondaryBtn} w-full`}>{busy === "antivirus" ? "Preparing…" : "Download the antivirus installer"}</button>}
+          <button onClick={() => { setFailureSeen(failed.join()); openSchedule(); }} className={`${secondaryBtn} w-full`}>Book a technician</button>
+        </div>
+        <p className="mt-3 text-xs text-gray-500">"Install it now" installs it through the management agent that is already on your computer — keep the computer switched on and online.</p>
+        <button onClick={() => setFailureSeen(failed.join())} className={`${linkBtn} mt-3`}>Close</button>
+      </div>
+    </div>
+  );
+
+  // Where the automatic install of this step stands, as reported by the computer.
+  const installStatus = (kind: "antivirus" | "backup") => state?.installs?.[kind] === "failed" ? (
+    <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
+      The automatic install did not finish on your computer.
+      <button onClick={() => run("retry", () => retryInstall(kind))} disabled={!!busy} className={secondaryBtn}>{busy === "retry" ? "Starting…" : "Install it now"}</button>
+    </div>
+  ) : (
+    <p role="status" className="mt-3 flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-900">
+      <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-green-500" />
+      Installing on your computer…
+    </p>
+  );
+
   const markDone = (step: OnboardingStep) => run(`${step}-done`, () => setOnboardingStep(step, true));
 
   const technicianOffer = (
@@ -221,6 +260,7 @@ export default function Onboarding() {
 
   return (
     <div className="mx-auto w-full max-w-2xl">
+      {failurePopup}
       <button onClick={() => navigate("/user/dashboard")} className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-gray-700 hover:text-green-700">
         <span aria-hidden="true">←</span> Back to dashboard
       </button>
@@ -419,7 +459,8 @@ export default function Onboarding() {
                 {auto.includes("antivirus") ? (
                   <>
                     <p className="mt-1 text-sm text-gray-600"><strong>We are installing Bitdefender on your computer for you.</strong> Please keep it switched on and online — this takes about 10–15 minutes, and this page moves on by itself when it is done.{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}</p>
-                    <p className="mt-2 text-sm text-gray-600">Would rather install it yourself? Download it and run the installer.</p>
+                    {installStatus("antivirus")}
+                    <p className="mt-3 text-sm text-gray-600">Would rather install it yourself? Download it and run the installer.</p>
                   </>
                 ) : (
                   <p className="mt-1 text-sm text-gray-600">Download Bitdefender and run the installer. It configures itself and takes a few minutes.</p>
@@ -436,7 +477,7 @@ export default function Onboarding() {
                 <p className="text-sm font-medium text-green-700">✓ Agent and antivirus are taken care of.</p>
                 <h2 className="mt-2 text-sm font-semibold text-black">Step 3 — Backup agent</h2>
                 {auto.includes("backup")
-                  ? <p className="mt-1 text-sm text-gray-600"><strong>We are installing your backup agent for you.</strong> Please keep your computer switched on and online — there is nothing to download.</p>
+                  ? <><p className="mt-1 text-sm text-gray-600"><strong>We are installing your backup agent for you.</strong> Please keep your computer switched on and online — there is nothing to download.</p>{installStatus("backup")}</>
                   : <p className="mt-1 text-sm text-gray-600">Your backup runs through the agent you have just installed — there is nothing more to download.</p>}
                 <p className="mt-2 text-sm text-gray-600">You can choose which folders to back up on the <strong>Backup</strong> page, in the menu on the left.</p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">

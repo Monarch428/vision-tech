@@ -21,19 +21,32 @@ const isPaid = (user) => Boolean(user?.onboarding?.paidAt) || (user?.plan || 'fr
 // What the installed software itself tells us, so steps tick without the
 // customer having to say so (and when a technician did the work).
 const detectSteps = async (userId) => {
-  const [agent, antivirus, backup, schedule] = await Promise.all([
-    RmmDevice.exists({ user: userId, removedAt: null }),
+  const [devices, antivirus, backup, schedule] = await Promise.all([
+    RmmDevice.find({ user: userId, removedAt: null }).select('autoInstall').lean(),
     DeviceAntivirus.exists({ user: userId, installStatus: 'installed' }),
     FileBackup.exists({ user: userId, status: 'completed' }),
     FileBackupSchedule.exists({ user: userId, enabled: true }),
   ]);
-  return { agent: Boolean(agent), antivirus: Boolean(antivirus), backup: Boolean(backup || schedule) };
+  // How the automatic installs (utils/protectionAutoInstall.js) are going on
+  // the customer's computers: 'installing', 'installed', 'failed' or null.
+  const installs = Object.fromEntries(['antivirus', 'backup'].map((kind) => {
+    const all = devices.map((device) => device.autoInstall?.[kind]?.status).filter(Boolean);
+    return [kind, all.includes('installed') ? 'installed' : all.includes('failed') ? 'failed' : all.length ? 'installing' : null];
+  }));
+  return {
+    detected: {
+      agent: devices.length > 0,
+      antivirus: Boolean(antivirus) || installs.antivirus === 'installed',
+      backup: Boolean(backup || schedule) || installs.backup === 'installed',
+    },
+    installs,
+  };
 };
 
 const getOnboardingState = async (userId) => {
   const user = await UserManagement.findById(userId).select('plan onboarding').lean();
   const ob = user?.onboarding || {};
-  const detected = await detectSteps(userId);
+  const { detected, installs } = await detectSteps(userId);
   const steps = Object.fromEntries(STEPS.map((step) => [step, Boolean(ob.steps?.[step]) || detected[step]]));
   // Accounts outside the flow still learn whether they have paid and set up a
   // computer, so the dashboard can offer them "Subscribe" / "Set up my computer".
@@ -62,6 +75,7 @@ const getOnboardingState = async (userId) => {
       ? { ticketNumber: ticket.ticketNumber, status: ticket.status, preferredAt: ob.technician.preferredAt, phone: ob.technician.phone }
       : null,
     completed,
+    installs,
     // Required here, not at the top: that module needs isPaid from this one.
     autoInstall: require('./protectionAutoInstall').autoInstallsByPlatform(),
   };

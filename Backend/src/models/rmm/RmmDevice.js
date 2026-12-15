@@ -4,10 +4,12 @@ const mongoose = require('mongoose');
 // src/cron/rmmDeviceSync.js. Ownership comes from the agent's Site, which is
 // linked to a user (user.rmm.siteId).
 const autoInstallState = {
-  status: { type: String, enum: ['pending', 'started', 'failed', null], default: null },
+  status: { type: String, enum: ['pending', 'started', 'installed', 'failed', null], default: null },
   attempts: { type: Number, default: 0 },
   lastAttemptAt: { type: Date, default: null },
   error: { type: String, default: null },
+  // The customer asked for another try after a failed install.
+  retry: { type: Boolean, default: false },
 };
 
 const rmmDeviceSchema = new mongoose.Schema(

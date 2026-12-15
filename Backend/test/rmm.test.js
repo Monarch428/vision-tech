@@ -181,7 +181,7 @@ test('antivirus and backup are installed automatically on a new customer compute
   // Linking starts a background sync; let it finish so each sync here sees the agents just added.
   const sync = async () => { await syncRmmDevices(); await syncRmmDevices({ force: true }); };
   const installs = () => t.fake.calls.filter((c) => c[0] === 'runScript' && [95, 96, 97].includes(c[2])).map((c) => `${c[1]}:${c[2]}`);
-  const customer = (set) => UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'business-office', computers: 10, ...set } });
+  const customer = (set) => UserManagement.updateOne({ _id: t.ids.user }, { $set: { plan: 'business-office', computers: 20, ...set } });
   const state = async (agentId) => (await RmmDevice.findOne({ agentId }).lean()).autoInstall;
   try {
     await link(t.TEST_SITE);
@@ -244,7 +244,41 @@ test('antivirus and backup are installed automatically on a new customer compute
     assert.equal((await DeviceAntivirus.findOne({ user: t.ids.user }).lean()).hostname, 'AV-POLICY');
     const shown = (await t.request('GET', '/onboarding', { token: t.tokens.user })).body.onboarding.autoInstall;
     assert.deepEqual(shown.windows, ['antivirus']);
+
+    // "policy:<script id>": the result of the policy's own task is read back.
+    // No result yet = still installing; 0 or 1061 (already there) = installed.
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = 'policy:168';
+    process.env.RMM_SCRIPT_BACKUP_INSTALL_ID = 'policy:169';
+    const onboarding = async () => (await t.request('GET', '/onboarding', { token: t.tokens.user })).body.onboarding;
+    const task = (script, task_result) => ({ actions: [{ type: 'script', script }], task_result });
+    t.fake.agents.push(newPc('AV-TRACKED'));
+    t.fake.agentTasks = { 'AV-TRACKED': [task(168, { status: 'pending', last_run: null, retcode: null }), task(169, { last_run: new Date(), retcode: 1061 })] };
+    await sync();
+    assert.equal(installs().length, 6);
+    assert.deepEqual([(await state('AV-TRACKED')).antivirus.status, (await state('AV-TRACKED')).backup.status], ['started', 'installed']);
+    assert.deepEqual([(await onboarding()).installs.backup, (await onboarding()).steps.backup], ['installed', true]);
+    t.fake.agentTasks['AV-TRACKED'][0].task_result = { last_run: new Date(), retcode: 1 };
+    await sync();
+    assert.equal((await state('AV-TRACKED')).antivirus.status, 'failed');
+    assert.equal((await onboarding()).installs.antivirus, 'failed');
+
+    // The customer asks for another try: now the portal runs the script itself
+    // and reads the result from the computer's history.
+    const retry = (kind) => t.request('POST', `/onboarding/installs/${kind}/retry`, { token: t.tokens.user });
+    assert.equal((await retry('nonsense')).status, 400);
+    assert.equal((await retry('backup')).status, 409); // nothing failed there
+    assert.equal((await retry('antivirus')).body.onboarding.installs.antivirus, 'installing');
+    await sync();
+    assert.deepEqual(t.fake.calls.filter((c) => c[0] === 'runScript' && c[2] === 168).map((c) => c[1]), ['AV-TRACKED']);
+    assert.equal((await state('AV-TRACKED')).antivirus.status, 'started');
+    t.fake.agentHistory = { 'AV-TRACKED': [{ type: 'script_run', script: 168, time: new Date(), script_results: { retcode: 0 } }] };
+    await sync();
+    assert.equal((await state('AV-TRACKED')).antivirus.status, 'installed');
+    assert.equal((await onboarding()).steps.antivirus, true);
+    t.fake.agentTasks = {};
+    t.fake.agentHistory = {};
     process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';
+    process.env.RMM_SCRIPT_BACKUP_INSTALL_ID = '';
   } finally {
     process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_MAC = '';
     process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';

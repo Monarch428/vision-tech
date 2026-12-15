@@ -15,6 +15,8 @@ export interface OnboardingState {
   steps?: Record<OnboardingStep, boolean>;
   technician?: { ticketNumber: string; status: string; preferredAt: string; phone: string } | null;
   completed?: boolean;
+  // How the automatic antivirus / backup installs are going on the customer's computers.
+  installs?: Record<"antivirus" | "backup", "installing" | "installed" | "failed" | null>;
   // What NVT installs by itself after the agent connects, per operating system.
   autoInstall?: Record<string, ("antivirus" | "backup")[]>;
 }
@@ -35,6 +37,10 @@ export const setInstallMethod = async (method: InstallMethod): Promise<Onboardin
 
 export const setOnboardingStep = async (step: OnboardingStep, done: boolean): Promise<OnboardingState> =>
   (await API.put<Reply>(`/onboarding/steps/${step}`, { done })).data.onboarding;
+
+// "Install it now" after the automatic antivirus or backup install failed.
+export const retryInstall = async (kind: "antivirus" | "backup"): Promise<OnboardingState> =>
+  (await API.post<Reply>(`/onboarding/installs/${kind}/retry`)).data.onboarding;
 
 export const requestTechnician = async (payload: { preferredAt: string; phone: string; notes: string }): Promise<OnboardingState> =>
   (await API.post<Reply>("/onboarding/technician", payload)).data.onboarding;

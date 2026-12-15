@@ -107,6 +107,20 @@ exports.listSites = async (clientId) => {
   return Array.isArray(client?.sites) ? client.sites : [];
 };
 
+// The automation tasks on one computer (its own and its policy's), each with
+// the result of its last run there.
+exports.getAgentTasks = async (agentId) => {
+  const { data } = await rmm.get(`/agents/${agentId}/tasks/`);
+  return Array.isArray(data) ? data : [];
+};
+
+// What was run on one computer, oldest first; a finished script run carries
+// its exit code in script_results.retcode.
+exports.getAgentHistory = async (agentId) => {
+  const { data } = await rmm.get(`/agents/${agentId}/history/`);
+  return Array.isArray(data) ? data : [];
+};
+
 // A script saved in Tactical's Script Manager, with its own variables and time limit.
 exports.getScript = async (scriptId) => {
   const { data } = await rmm.get(`/scripts/${scriptId}/`);
