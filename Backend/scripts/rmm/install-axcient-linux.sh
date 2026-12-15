@@ -14,9 +14,7 @@
 # https://help.axcient.com/install-an-agent/install-an-agent-linux-x360recover
 # The installer adds a kernel module, so it also installs the kernel headers.
 #
-# There is no macOS version of this script yet: Axcient's Mac installer needs
-# an option for the token that is only shown in the x360Recover vault (Clients >
-# macOS icon), and backups on a Mac also need Full Disk Access from the customer.
+# The macOS version is install-axcient-mac.sh.
 
 LOG_DIR=/var/log/nvt
 mkdir -p "$LOG_DIR" 2>/dev/null

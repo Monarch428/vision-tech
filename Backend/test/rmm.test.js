@@ -232,6 +232,19 @@ test('antivirus and backup are installed automatically on a new customer compute
     t.fake.agents.push(newPc('AV-DISABLED'));
     await sync();
     assert.equal(installs().length, 6);
+
+    // "policy": Tactical's own policy installs it, so the portal runs nothing
+    // but still tells the customer and follows the antivirus.
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = 'policy';
+    await DeviceAntivirus.deleteMany({ user: t.ids.user });
+    t.fake.agents.push(newPc('AV-POLICY'));
+    await sync();
+    assert.equal(installs().length, 6);
+    assert.equal((await state('AV-POLICY')).antivirus.status, 'started');
+    assert.equal((await DeviceAntivirus.findOne({ user: t.ids.user }).lean()).hostname, 'AV-POLICY');
+    const shown = (await t.request('GET', '/onboarding', { token: t.tokens.user })).body.onboarding.autoInstall;
+    assert.deepEqual(shown.windows, ['antivirus']);
+    process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';
   } finally {
     process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_MAC = '';
     process.env.RMM_SCRIPT_ANTIVIRUS_INSTALL_ID = '';

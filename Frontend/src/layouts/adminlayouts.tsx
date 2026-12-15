@@ -107,7 +107,7 @@ export default function AdminLayout() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
               <p className="text-sm text-green-950">
                 {onboarding.paid
-                  ? <><strong>Finish setting up NVT Essentials.</strong> Install the agent on your computer — or book a technician to do it for you.</>
+                  ? <><strong>Finish setting up NVT Essentials.</strong> Complete the setup steps for your computer — or book a technician to do it for you.</>
                   : <><strong>Your subscription isn't active yet.</strong> Complete your payment to start protecting your computer.</>}
               </p>
               <button onClick={() => navigate('/onboarding')} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 transition-colors">

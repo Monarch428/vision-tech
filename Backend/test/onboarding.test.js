@@ -112,10 +112,11 @@ test('self-service progress is saved, detected and completes', async () => {
   await RmmDevice.create({ agentId: 'A-NEW', siteId: 901, user: userId });
   assert.equal((await state()).steps.agent, true);
 
-  // Setup is finished once the agent is connected: antivirus and backup are
-  // installed for the customer through it.
-  current = await state();
-  assert.deepEqual([current.completed, current.steps.antivirus, current.steps.backup], [true, false, false]);
+  // Setup then walks through antivirus and backup before it is finished.
+  current = (await api('PUT', '/onboarding/steps/antivirus', { done: true })).body.onboarding;
+  assert.deepEqual([current.completed, current.steps.antivirus, current.steps.backup], [false, true, false]);
+  current = (await api('PUT', '/onboarding/steps/backup', { done: true })).body.onboarding;
+  assert.equal(current.completed, true);
   assert.ok((await UserManagement.findById(userId).lean()).onboarding.completedAt);
 });
 

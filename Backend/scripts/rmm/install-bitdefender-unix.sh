@@ -9,8 +9,8 @@
 #   GZ_ACCESS_URL={{global.GZ_ACCESS_URL}}      e.g. https://cloud.gravityzone.bitdefender.com/api
 #   GZ_API_KEY={{global.GZ_API_KEY}}
 #   GZ_KEY_TYPE={{global.GZ_KEY_TYPE}}          "Service" for an X-API-Key key, otherwise a user key
-#   GZ_COMPANY_ID={{global.GZ_COMPANY_ID}}
-#   GZ_PACKAGE_NAME={{global.GZ_PACKAGE_NAME}}  optional
+#   GZ_COMPANY_ID={{client.gz_company_id}}
+#   GZ_PACKAGE_NAME={{client.gz_package_name}}  optional
 # Default timeout 1800. Then set the script's id in the portal's env as
 # RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_MAC and/or RMM_SCRIPT_ANTIVIRUS_INSTALL_ID_LINUX.
 #
@@ -40,7 +40,7 @@ if [ -z "$GZ_DRY_RUN" ]; then
 fi
 
 if unresolved "$GZ_ACCESS_URL" || unresolved "$GZ_API_KEY" || unresolved "$GZ_COMPANY_ID"; then
-  fail "Missing GZ_ACCESS_URL, GZ_API_KEY or GZ_COMPANY_ID (Tactical key store)."
+  fail "Missing GZ_ACCESS_URL, GZ_API_KEY or GZ_COMPANY_ID (Tactical key store and client fields)."
 fi
 
 # 2. Ask GravityZone for this company's installer links.

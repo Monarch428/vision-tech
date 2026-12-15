@@ -21,7 +21,6 @@ import type {
 import { clearCache } from "../../hooks/useCacheStorage";
 import { useEffect } from "react";
 import { getErrorMessage } from "../../utils/errors";
-import FileBackupCard from "../../components/FileBackupCard";
 import { getDevices } from "../../services/user/rmm.service";
 import { startOnboarding } from "../../services/user/onboarding.service";
 
@@ -860,8 +859,6 @@ export default function SelfHelp() {
           }
           return <ToolCard key={tool.id} tool={tool} hasDevice={hasDevice} />;
         })}
-        {/* Customers back up their own computers; staff use the database backup. */}
-        {!isStaffUser() && <FileBackupCard />}
       </div>
     </div>
   );

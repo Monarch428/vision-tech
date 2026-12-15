@@ -11,7 +11,7 @@ import {
 import type { FileBackup, FileBackupOverview } from "../services/user/fileBackup.service";
 import { getErrorMessage } from "../utils/errors";
 
-// Self-Help card: back up Documents / Desktop / Pictures from the customer's own
+// Backup page card: back up Documents / Desktop / Pictures from the customer's own
 // Windows computer through the RMM agent, to cloud storage within the plan quota.
 
 const formatSize = (bytes: number) => {

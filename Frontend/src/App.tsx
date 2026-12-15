@@ -22,6 +22,7 @@ const Profile = lazy(() => import("./pages/user/Profile"));
 const AdminManagement = lazy(() => import("./pages/admin/adminManagement"));
 const ServiceRequest = lazy(() => import("./pages/admin/ServiceRequest"));
 const Antivirus = lazy(() => import("./pages/user/Antivirus"));
+const Backup = lazy(() => import("./pages/user/Backup"));
 const BillingSub = lazy(() => import("./pages/user/BillingSub"));
 const SystemConfig = lazy(() => import("./pages/system/systemConfig"));
 const DataManagement = lazy(() => import("./pages/admin/dataManagement"));
@@ -83,6 +84,7 @@ function App() {
           <Route path="/user/selfhelp" element={<SelfHelp />} />
           <Route path="/user/network-restart-guide" element={<NetworkRestartGuide />} />
           <Route path="/user/antivirus" element={<Antivirus />} />
+          <Route path="/user/backup" element={<Backup />} />
           <Route path="/user/billingsubscriptions" element={<BillingSub />} />
           <Route path="/system" element={<SystemConfig />} />
           <Route path="/admin/adminManagement" element={<AdminManagement />} />

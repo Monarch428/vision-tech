@@ -20,10 +20,14 @@ const PLATFORM_ITEMS = [
   { id: 'selfhelp', label: 'Self-Help', path: '/user/selfhelp', icon: 'selfhelp' },
   { id: 'support', label: 'Support', path: '/user/support', icon: 'support' },
   { id: 'antivirus', label: 'Antivirus', path: '/user/antivirus', icon: 'antivirus' },
+  { id: 'backup', label: 'Backup', path: '/user/backup', icon: 'backup' },
   { id: 'rmm', label: 'RMM', path: '/user/rmm', icon: 'monitor-check' },
   ...(COMPANY_PILOT ? [{ id: 'company', label: 'Company Workspace', path: '/user/company', icon: 'users' }] : []),
   { id: 'billingsubscriptions', label: 'Billing Subscriptions', path: '/user/billingsubscriptions', icon: 'card' }
 ];
+
+// File Backup is for customers' own computers; staff use the database backup in Self-Help.
+const STAFF_PLATFORM_ITEMS = PLATFORM_ITEMS.filter((item) => item.id !== 'backup');
 
 const ADMIN_ITEMS = [
   { id: 'admin dashboard', label: 'Admin Dashboard', path: '/admin/adminManagement', icon: 'dashboard' },
@@ -48,7 +52,7 @@ function getNavGroups(role: Role) {
     case 'superadmin':
       return [
         { section: 'Admin', items: ADMIN_ITEMS },
-        { section: 'Platform', items: PLATFORM_ITEMS },
+        { section: 'Platform', items: STAFF_PLATFORM_ITEMS },
         { section: 'System', items: SYSTEM_ITEMS },
       ];
     case 'user':
@@ -58,7 +62,7 @@ function getNavGroups(role: Role) {
     case 'admin':
       return [
         { section: 'Admin', items: ADMIN_ITEMS },
-        { section: 'Platform', items: PLATFORM_ITEMS },
+        { section: 'Platform', items: STAFF_PLATFORM_ITEMS },
       ];
     default:
       return [];
@@ -69,6 +73,7 @@ function Icon({ name }: { name: string }) {
   const icons: Record<string, JSX.Element> = {
     dashboard: <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>,
     support: <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6" /><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" /></svg>,
+    backup: <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M22 12H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><path d="M6 16h.01M10 16h.01" /></svg>,
     antivirus: <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>,
     selfhelp: <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>,
     users: <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>,

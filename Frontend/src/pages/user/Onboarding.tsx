@@ -10,7 +10,7 @@ import PlanPicker from "../../components/PlanPicker";
 import PayPalLoadStatus from "../../components/PayPalLoadStatus";
 import { usePaypalClientId } from "../../hooks/usePaypalClientId";
 import { choiceFromQuery, money, planLabel, tierFor, totalFor, type Plan, type PlanChoice } from "../../utils/plans";
-import { getBitdefenderDownloadLink } from "../../services/user/selfhelp.service";
+import { getBitdefenderDownloadLink, getBitdefenderInstallStatus } from "../../services/user/selfhelp.service";
 import { getOnboarding, requestTechnician, setInstallMethod, setOnboardingStep, type InstallMethod, type OnboardingState, type OnboardingStep } from "../../services/user/onboarding.service";
 import { bitdefenderPlatform, detectInstaller, download, platformName, prepareAgentDownload, UNIX_INSTALL_COMMAND, type Platform } from "../../utils/installer";
 
@@ -35,6 +35,29 @@ const TECHNICIAN_TASKS: Record<OnboardingStep, string> = {
   antivirus: "Install and configure the antivirus",
   backup: "Set up your backup and agree a backup plan that fits your needs",
 };
+
+const SETUP_STEPS: { key: OnboardingStep; label: string }[] = [
+  { key: "agent", label: "Management agent" },
+  { key: "antivirus", label: "Antivirus" },
+  { key: "backup", label: "Backup agent" },
+];
+
+// A small drawing of the Windows prompt the customer is about to see, with the
+// button to press picked out.
+function Prompt({ tone, title, text, buttons, press }: { tone: "blue" | "gray"; title: string; text: ReactNode; buttons: string[]; press: string }) {
+  const blue = tone === "blue";
+  return (
+    <div aria-hidden="true" className={`mt-2 max-w-sm rounded-lg p-3 text-xs ${blue ? "bg-[#0063b1] text-white" : "border border-gray-300 bg-gray-100 text-gray-800"}`}>
+      <p className="text-sm font-semibold">{title}</p>
+      <p className="mt-1 opacity-90">{text}</p>
+      <div className="mt-3 flex justify-end gap-2">
+        {buttons.map((label) => (
+          <span key={label} className={`rounded px-3 py-1 font-semibold ${label === press ? "bg-white text-gray-900 ring-2 ring-green-400" : blue ? "border border-white/50" : "border border-gray-400"}`}>{label}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Stepper({ current }: { current: number }) {
   return (
@@ -62,6 +85,7 @@ export default function Onboarding() {
   const [notice, setNotice] = useState("");
   const [scheduling, setScheduling] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
   const [appointment, setAppointment] = useState({ preferredAt: "", phone: "", notes: "" });
   const platform = detectInstaller().plat as Platform;
 
@@ -115,28 +139,35 @@ export default function Onboarding() {
     })();
   }, [navigate]);
 
-  // While the customer is installing the agent, keep asking the server: as soon
-  // as the computer connects, the page moves on to "You're all set" by itself.
-  const waitingForAgent = Boolean(state?.paid && state.method && !state.completed);
+  // While the customer is in setup, keep asking the server: as soon as the
+  // agent connects (and then the antivirus reports in) the page moves to the
+  // next step by itself.
+  const inSetup = Boolean(state?.paid && state.method && !state.completed);
+  const antivirusPending = Boolean(state?.steps?.agent && !state.steps.antivirus);
   useEffect(() => {
-    if (!waitingForAgent) return;
-    const timer = setInterval(() => {
-      getOnboarding(true).then((next) => { if (next.completed) setState(next); }).catch(() => {});
+    if (!inSetup) return;
+    const timer = setInterval(async () => {
+      try {
+        // Asks Bitdefender whether this computer has reported in yet.
+        if (antivirusPending) await getBitdefenderInstallStatus().catch(() => null);
+        const next = await getOnboarding(true);
+        setState((prev) => (prev && prev.completed === next.completed && JSON.stringify(prev.steps) === JSON.stringify(next.steps) ? prev : next));
+      } catch { /* try again on the next tick */ }
     }, 10000);
     return () => clearInterval(timer);
-  }, [waitingForAgent]);
+  }, [inSetup, antivirusPending]);
 
   // What NVT installs by itself on this kind of computer once the agent is
   // connected; the customer is only told to wait for those.
   const auto = state?.autoInstall?.[platform] || [];
   const autoNames = [auto.includes("antivirus") && "antivirus", auto.includes("backup") && "backup"].filter(Boolean).join(" and ");
-  const manualNames = [!auto.includes("antivirus") && "antivirus", !auto.includes("backup") && "backup"].filter(Boolean).join(" and ");
   const macApproval = platform === "darwin" && auto.includes("antivirus");
 
   const plan = tierFor(plans, choice);
   const total = plan ? totalFor(plan, choice.computers) : 0;
   const stage = !state?.paid ? 1 : !state.method ? 2 : 3;
   const steps = state?.steps || { agent: false, antivirus: false, backup: false };
+  const setupStep = SETUP_STEPS.findIndex(({ key }) => !steps[key]);
 
   const payByCard = () => run("card", async () => {
     if (!plan) return;
@@ -152,6 +183,7 @@ export default function Onboarding() {
   const downloadAgent = () => run("agent", async () => {
     const { url, fileName } = await prepareAgentDownload(detectInstaller());
     download(url, fileName);
+    setDownloaded(true);
   });
 
   const downloadAntivirus = () => run("antivirus", async () => {
@@ -178,34 +210,7 @@ export default function Onboarding() {
     });
   };
 
-  // Antivirus and backup are installed for the customer through the agent;
-  // these two are only for people who would rather do it by hand.
-  const manualSteps: { key: OnboardingStep; title: string; body: ReactNode; action: ReactNode }[] = [
-    {
-      key: "antivirus",
-      title: "Install the antivirus",
-      body: "Download Bitdefender and run the installer. It configures itself and takes a few minutes.",
-      action: <button onClick={downloadAntivirus} disabled={!!busy} className={secondaryBtn}>{busy === "antivirus" ? "Preparing…" : "Download antivirus"}</button>,
-    },
-    {
-      key: "backup",
-      title: "Set up your backup",
-      body: "In Self-Help → File Backup, pick the folders to protect (Documents, Desktop, Pictures) and switch on the weekly automatic backup. It works once the agent is online.",
-      action: <button onClick={() => navigate("/user/selfhelp")} className={secondaryBtn}>Open File Backup</button>,
-    },
-  ];
-
-  const manualInstalls = (
-    <ul className="mt-3 space-y-3">
-      {manualSteps.map(({ key, title, body, action }) => (
-        <li key={key} className="rounded-lg border border-green-200 bg-white p-3">
-          <h3 className="text-sm font-semibold text-black">{title}</h3>
-          <p className="mt-1 text-sm text-gray-600">{body}</p>
-          <div className="mt-3">{action}</div>
-        </li>
-      ))}
-    </ul>
-  );
+  const markDone = (step: OnboardingStep) => run(`${step}-done`, () => setOnboardingStep(step, true));
 
   const technicianOffer = (
     <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 p-4">
@@ -274,20 +279,8 @@ export default function Onboarding() {
           /* ── Done ────────────────────────────────────────────────────── */
           <section className="text-center">
             <h1 className="text-xl font-semibold text-black">You're all set</h1>
-            <p className="mt-1 text-sm text-gray-500">Your management agent is installed.{autoNames && <> Please keep your computer online — we will be installing your {autoNames} for you.</>}{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}{manualNames && <> You can set up your {manualNames} from Self-Help.</>}</p>
+            <p className="mt-1 text-sm text-gray-500">Your computer is set up and protected. You can check your antivirus and backup at any time from the menu on the left.</p>
             <button onClick={() => navigate("/user/dashboard")} className={`${primaryBtn} mt-5`}>Go to my dashboard</button>
-            {/* The installers stay available after setup: to install by hand, or again. */}
-            <div className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-left">
-              <p className="text-sm font-semibold text-green-950">Installers</p>
-              <ul className="mt-3">
-                <li className="rounded-lg border border-green-200 bg-white p-3">
-                  <h3 className="text-sm font-semibold text-black">NVT management agent</h3>
-                  <p className="mt-1 text-sm text-gray-600">{platform === "windows" ? "Download and open the file." : <>Download it, then run <code className="font-mono text-xs">{UNIX_INSTALL_COMMAND}</code> in Terminal.</>}</p>
-                  <div className="mt-3"><button onClick={downloadAgent} disabled={!!busy} className={secondaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button></div>
-                </li>
-              </ul>
-              {manualInstalls}
-            </div>
           </section>
         ) : scheduling ? (
           /* ── Book or re-time a technician ────────────────────────────── */
@@ -358,37 +351,100 @@ export default function Onboarding() {
           /* ── Step 4: self-service ────────────────────────────────────── */
           <section>
             <h1 className="text-xl font-semibold text-black">Set up your protection</h1>
-            <p className="mt-1 text-sm text-gray-500">{manualNames ? "Start with the management agent." : "One thing to install. We take care of the rest."}</p>
-            <div className="mt-4 rounded-xl border border-gray-200 p-4">
-              <h2 className="text-sm font-semibold text-black">Install the NVT management agent</h2>
-              {platform === "windows" ? (
-                <p className="mt-1 text-sm text-gray-600">Download it for this Windows computer and open the file. If Windows SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>, and answer <strong>Yes</strong> when asked for permission. This page moves on by itself a few minutes after the agent connects.</p>
-              ) : (
-                <>
-                  <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-gray-600">
-                    <li>Download the installer for this {platformName[platform]} computer with the button below.</li>
-                    <li>Open <strong>Terminal</strong>{platform === "darwin" && <> (press Cmd+Space, type "Terminal", press Enter)</>}.</li>
-                    <li>Paste this command, press Enter, and type your computer password when asked:</li>
-                  </ol>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <code className="rounded-lg bg-gray-900 px-3 py-2 font-mono text-xs text-gray-100">{UNIX_INSTALL_COMMAND}</code>
-                    <button onClick={() => navigator.clipboard.writeText(UNIX_INSTALL_COMMAND).then(() => setCopied(true))} className={linkBtn}>{copied ? "Copied" : "Copy"}</button>
-                  </div>
-                  <p className="mt-2 text-sm text-gray-600">This page moves on by itself a few minutes after the agent connects.</p>
-                </>
-              )}
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button onClick={downloadAgent} disabled={!!busy} className={primaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button>
-                <button onClick={() => run("agent", () => setOnboardingStep("agent", true))} disabled={!!busy} className={linkBtn}>I've done this</button>
+            <ol className="mt-3 flex flex-wrap gap-2">
+              {SETUP_STEPS.map(({ key, label }, index) => (
+                <li key={key} aria-current={index === setupStep ? "step" : undefined} className={`rounded-full px-3 py-1 text-xs font-semibold ${steps[key] ? "bg-green-100 text-green-800" : index === setupStep ? "bg-green-500 text-white" : "bg-gray-100 text-gray-500"}`}>
+                  {steps[key] ? "✓" : index + 1} {label}
+                </li>
+              ))}
+            </ol>
+
+            {setupStep === 0 && !downloaded && (
+              <div className="mt-4 rounded-xl border border-gray-200 p-4">
+                <h2 className="text-sm font-semibold text-black">Step 1 — Install the NVT management agent</h2>
+                <p className="mt-1 text-sm text-gray-600">One small download for this {platformName[platform]} computer. It lets NVT look after your computer{autoNames && <> and install your {autoNames} for you</>}.</p>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button onClick={downloadAgent} disabled={!!busy} className={primaryBtn}>{busy === "agent" ? "Preparing…" : "Download agent"}</button>
+                  <button onClick={() => markDone("agent")} disabled={!!busy} className={linkBtn}>I've already installed it</button>
+                </div>
               </div>
-            </div>
-            <div className="mt-3 rounded-xl border border-green-200 bg-green-50 p-4">
-              {autoNames
-                ? <p className="text-sm text-green-950"><strong>Please keep your computer online after installing the agent.</strong> We will be installing your {autoNames} for you.{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}{manualNames && <> Your {manualNames} is set up with the steps below.</>}</p>
-                : <p className="text-sm text-green-950"><strong>After installing the agent,</strong> install your antivirus and set up your backup with the steps below.</p>}
-              {!manualNames && <p className="mt-3 text-sm font-semibold text-green-950">If you want to install them manually:</p>}
-              {manualInstalls}
-            </div>
+            )}
+
+            {setupStep === 0 && downloaded && (
+              <div className="mt-4 rounded-xl border border-green-200 bg-green-50 p-4">
+                <h2 className="text-sm font-semibold text-green-950">Your download has started — now install it</h2>
+                <ol className="mt-3 space-y-4 text-sm text-gray-700">
+                  {platform === "windows" ? (
+                    <>
+                      <li><strong>1. Open the file.</strong> Click <strong>NVT-Essentials-Agent-Setup</strong> in your browser's downloads, or in your Downloads folder.</li>
+                      <li><strong>2. Click "More info".</strong> Windows may show a blue box because the installer is new to it.
+                        <Prompt tone="blue" title="Windows protected your PC" text={<>Microsoft Defender SmartScreen prevented an unrecognized app from starting. <u className="font-semibold">More info</u></>} buttons={["Don't run"]} press="" />
+                      </li>
+                      <li><strong>3. Click "Run anyway".</strong>
+                        <Prompt tone="blue" title="Windows protected your PC" text="App: NVT-Essentials-Agent-Setup.exe" buttons={["Run anyway", "Don't run"]} press="Run anyway" />
+                      </li>
+                      <li><strong>4. Click "Yes".</strong> Windows asks for permission to install.
+                        <Prompt tone="gray" title="User Account Control" text="Do you want to allow this app to make changes to your device?" buttons={["Yes", "No"]} press="Yes" />
+                      </li>
+                      <li><strong>5. That's it.</strong> The agent installs by itself in the background — there is nothing more to click.</li>
+                    </>
+                  ) : (
+                    <>
+                      <li><strong>1. Open Terminal.</strong>{platform === "darwin" && <> Press Cmd+Space, type "Terminal" and press Enter.</>}</li>
+                      <li><strong>2. Paste this command and press Enter.</strong>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <code className="rounded-lg bg-gray-900 px-3 py-2 font-mono text-xs text-gray-100">{UNIX_INSTALL_COMMAND}</code>
+                          <button onClick={() => navigator.clipboard.writeText(UNIX_INSTALL_COMMAND).then(() => setCopied(true))} className={linkBtn}>{copied ? "Copied" : "Copy"}</button>
+                        </div>
+                      </li>
+                      <li><strong>3. Type your computer password</strong> when asked and press Enter. Nothing shows while you type — that is normal.</li>
+                    </>
+                  )}
+                </ol>
+                <p role="status" className="mt-4 flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm font-medium text-green-900">
+                  <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-green-500" />
+                  Waiting for your computer to connect… this page moves to the antivirus step by itself, usually within a few minutes.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <button onClick={downloadAgent} disabled={!!busy} className={linkBtn}>{busy === "agent" ? "Preparing…" : "Download again"}</button>
+                  <button onClick={() => markDone("agent")} disabled={!!busy} className={linkBtn}>I've done this</button>
+                </div>
+              </div>
+            )}
+
+            {setupStep === 1 && (
+              <div className="mt-4 rounded-xl border border-gray-200 p-4">
+                <p className="text-sm font-medium text-green-700">✓ Your management agent is connected.</p>
+                <h2 className="mt-2 text-sm font-semibold text-black">Step 2 — Antivirus</h2>
+                {auto.includes("antivirus") ? (
+                  <>
+                    <p className="mt-1 text-sm text-gray-600"><strong>We are installing Bitdefender on your computer for you.</strong> Please keep it switched on and online — this takes about 10–15 minutes, and this page moves on by itself when it is done.{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}</p>
+                    <p className="mt-2 text-sm text-gray-600">Would rather install it yourself? Download it and run the installer.</p>
+                  </>
+                ) : (
+                  <p className="mt-1 text-sm text-gray-600">Download Bitdefender and run the installer. It configures itself and takes a few minutes.</p>
+                )}
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button onClick={downloadAntivirus} disabled={!!busy} className={auto.includes("antivirus") ? secondaryBtn : primaryBtn}>{busy === "antivirus" ? "Preparing…" : "Download antivirus"}</button>
+                  <button onClick={() => markDone("antivirus")} disabled={!!busy} className={auto.includes("antivirus") ? primaryBtn : secondaryBtn}>Continue to backup</button>
+                </div>
+              </div>
+            )}
+
+            {setupStep === 2 && (
+              <div className="mt-4 rounded-xl border border-gray-200 p-4">
+                <p className="text-sm font-medium text-green-700">✓ Agent and antivirus are taken care of.</p>
+                <h2 className="mt-2 text-sm font-semibold text-black">Step 3 — Backup agent</h2>
+                {auto.includes("backup")
+                  ? <p className="mt-1 text-sm text-gray-600"><strong>We are installing your backup agent for you.</strong> Please keep your computer switched on and online — there is nothing to download.</p>
+                  : <p className="mt-1 text-sm text-gray-600">Your backup runs through the agent you have just installed — there is nothing more to download.</p>}
+                <p className="mt-2 text-sm text-gray-600">You can choose which folders to back up on the <strong>Backup</strong> page, in the menu on the left.</p>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button onClick={() => markDone("backup")} disabled={!!busy} className={primaryBtn}>Finish setup</button>
+                  <button onClick={() => navigate("/user/backup")} className={secondaryBtn}>Open Backup</button>
+                </div>
+              </div>
+            )}
             {state.technician && <p className="mt-4 text-sm text-gray-600">Technician appointment requested for {formatWhen(state.technician.preferredAt)} ({state.technician.ticketNumber}).</p>}
             {technicianOffer}
           </section>
