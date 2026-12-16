@@ -132,6 +132,39 @@ const startFileBackup = async ({ agent, userId, folders, trigger = 'manual' }) =
   return FileBackup.findById(backup._id).lean();
 };
 
+// ── Backups from the browser ──────────────────────────────────────────────────
+
+// The customer picks any folder or files in their own file window (Explorer,
+// Finder) on the Backup page; the page zips them and uploads the parts itself,
+// signed in as the customer. Nothing runs on the computer, so this works for
+// any folder, on any system and without the agent — but only while the page
+// stays open, and never on a schedule. Each chosen name keeps its own newest
+// KEEP_PER_DEVICE backups.
+const startBrowserBackup = async ({ userId, name }) => {
+  // eslint-disable-next-line no-control-regex
+  const label = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 80);
+  if (!label) throw httpError(400, 'Choose a folder or files to back up.');
+  const agentId = `browser:${label.toLowerCase()}`;
+
+  // One upload at a time: an earlier one that is still open was abandoned
+  // (the page was closed or reloaded).
+  for (const stale of await FileBackup.find({ user: userId, trigger: 'browser', status: { $in: ACTIVE } })) {
+    await failBackup(stale, 'The upload was interrupted.');
+  }
+
+  const { used, limit } = await getUsage(userId);
+  const freed = (await replaceableBackups(userId, agentId)).reduce((sum, b) => sum + (b.size || 0), 0);
+  const maxBytes = limit - (used - freed);
+  if (maxBytes <= 0) throw httpError(409, 'Your backup storage is full. Delete an old backup or upgrade your plan.');
+
+  const backup = await FileBackup.create({
+    user: userId, agentId, hostname: 'Chosen on this computer', folders: [label], trigger: 'browser',
+    status: 'running', tokenExpiresAt: new Date(Date.now() + TOKEN_TTL_MS), maxBytes,
+  });
+  await systemLogger({ type: 'info', action: 'FILE_BACKUP_STARTED', user: userId, details: `browser backup ${backup._id} of "${label}", up to ${Math.floor(maxBytes / MB)} MB`, module: 'backup' });
+  return backup.toObject();
+};
+
 // ── Device side (token-authenticated) ─────────────────────────────────────────
 
 const findByToken = async (token) => {
@@ -274,6 +307,7 @@ module.exports = {
   normalizeFolders,
   getUsage,
   startFileBackup,
+  startBrowserBackup,
   findByToken,
   receivePart,
   reportStatus,

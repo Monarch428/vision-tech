@@ -56,6 +56,7 @@ exports.listFileBackups = async (req, res) => {
       usage,
       folders: fileBackups.FOLDERS,
       keepPerDevice: fileBackups.KEEP_PER_DEVICE,
+      partBytes: fileBackups.PART_BYTES,
       schedules: schedules.map((s) => ({ agentId: s.agentId, folders: s.folders, enabled: s.enabled, lastRunAt: s.lastRunAt })),
     });
   } catch (err) {
@@ -123,6 +124,48 @@ exports.deleteFileBackup = async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     sendError(res, err, 'Failed to delete the backup');
+  }
+};
+
+// ── Backups uploaded by the customer's own browser ───────────────────────────
+
+const loadBrowserUpload = async (req) => {
+  const backup = await loadOwnBackup(req);
+  if (backup.trigger !== 'browser' || !['pending', 'running'].includes(backup.status)) {
+    throw Object.assign(new Error('This backup is not being uploaded.'), { status: 409 });
+  }
+  return backup;
+};
+
+// POST /file-backups/browser { name }
+exports.startBrowserBackup = async (req, res) => {
+  try {
+    const backup = await fileBackups.startBrowserBackup({ userId: req.user.id, name: req.body?.name });
+    res.status(201).json({ success: true, backup: toDto(backup) });
+  } catch (err) {
+    sendError(res, err, 'Failed to start the backup');
+  }
+};
+
+// PUT /file-backups/:id/parts/:index (application/octet-stream)
+exports.browserUploadPart = async (req, res) => {
+  try {
+    const backup = await loadBrowserUpload(req);
+    await fileBackups.receivePart(backup, Number(req.params.index), Buffer.isBuffer(req.body) ? req.body : null);
+    res.json({ success: true });
+  } catch (err) {
+    sendError(res, err, 'Failed to store the part');
+  }
+};
+
+// POST /file-backups/:id/status { status, error?, parts?, fileCount?, skippedCount? }
+exports.browserReportStatus = async (req, res) => {
+  try {
+    const backup = await loadBrowserUpload(req);
+    await fileBackups.reportStatus(backup, req.body || {});
+    res.json({ success: true });
+  } catch (err) {
+    sendError(res, err, 'Failed to update the backup');
   }
 };
 

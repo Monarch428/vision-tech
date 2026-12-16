@@ -19,7 +19,8 @@ const fileBackupSchema = new mongoose.Schema(
     hostname: { type: String, default: null },
     siteId: { type: Number, default: null },
     folders: { type: [String], default: [] },
-    trigger: { type: String, enum: ['manual', 'schedule'], default: 'manual' },
+    // browser: the customer picked a folder or files in their browser, which uploads them itself
+    trigger: { type: String, enum: ['manual', 'schedule', 'browser'], default: 'manual' },
 
     // pending: sent to the device · running: the device is zipping/uploading
     status: { type: String, enum: ['pending', 'running', 'completed', 'failed'], default: 'pending', index: true },

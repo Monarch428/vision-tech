@@ -1,7 +1,9 @@
+import { isAxiosError } from "axios";
 import API from "./rmm.service";
 
 // Customer file backups: the RMM agent zips folders on the customer's own
 // computer and uploads them to cloud storage (Backend: /api/file-backups).
+// A folder or files picked in the browser are zipped and uploaded by the page.
 
 export type FileBackupStatus = "pending" | "running" | "completed" | "failed";
 
@@ -10,7 +12,7 @@ export interface FileBackup {
   agentId: string;
   hostname: string | null;
   folders: string[];
-  trigger: "manual" | "schedule";
+  trigger: "manual" | "schedule" | "browser";
   status: FileBackupStatus;
   error: string | null;
   size: number;
@@ -32,6 +34,7 @@ export interface FileBackupOverview {
   usage: { plan: string; used: number; limit: number };
   folders: string[];
   keepPerDevice: number;
+  partBytes: number; // size of one uploaded piece
   schedules: FileBackupSchedule[];
 }
 
@@ -50,6 +53,32 @@ export const setFileBackupSchedule = async (agentId: string, folders: string[], 
   return data.schedule;
 };
 
+// A backup the page uploads itself: start it, send the zip in pieces, then
+// say how it ended.
+export const startBrowserBackup = async (name: string): Promise<FileBackup> => {
+  const { data } = await API.post<{ success: boolean; backup: FileBackup }>("/file-backups/browser", { name });
+  return data.backup;
+};
+
+export const uploadBrowserBackupPart = async (id: string, index: number, bytes: Uint8Array<ArrayBuffer>): Promise<void> => {
+  const send = () => API.put(`/file-backups/${id}/parts/${index}`, new Blob([bytes]), { headers: { "Content-Type": "application/octet-stream" }, timeout: 300000 });
+  // A dropped connection is tried again; a refusal from the server (storage full, signed out) is not.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send();
+      return;
+    } catch (err) {
+      const status = isAxiosError(err) ? err.response?.status ?? 0 : 0;
+      if (attempt === 3 || (status >= 400 && status < 500)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 5000 * attempt));
+    }
+  }
+};
+
+export const reportBrowserBackup = async (id: string, body: { status: "completed"; parts: number; fileCount: number; skippedCount: number } | { status: "failed"; error: string }): Promise<void> => {
+  await API.post(`/file-backups/${id}/status`, body);
+};
+
 export const deleteFileBackup = async (id: string): Promise<void> => {
   await API.delete(`/file-backups/${id}`);
 };
@@ -60,7 +89,7 @@ export const downloadFileBackup = async (backup: FileBackup): Promise<void> => {
   const url = window.URL.createObjectURL(new Blob([response.data], { type: "application/zip" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `backup-${backup.hostname || "device"}-${day}.zip`;
+  link.download = `backup-${backup.trigger === "browser" ? backup.folders[0] : backup.hostname || "device"}-${day}.zip`;
   document.body.appendChild(link);
   link.click();
   link.remove();

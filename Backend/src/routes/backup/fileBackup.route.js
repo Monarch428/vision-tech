@@ -23,6 +23,10 @@ router.post('/agent/status', controller.agentReportStatus);
 router.get('/', protect, controller.listFileBackups);
 router.post('/', protect, startLimit, controller.startFileBackup);
 router.put('/schedule', protect, controller.setSchedule);
+// A folder or files the customer picked in their browser, uploaded by the page itself.
+router.post('/browser', protect, startLimit, controller.startBrowserBackup);
+router.put('/:id/parts/:index', protect, express.raw({ type: 'application/octet-stream', limit: PART_BYTES }), controller.browserUploadPart);
+router.post('/:id/status', protect, controller.browserReportStatus);
 router.get('/:id/download', protect, controller.downloadFileBackup);
 router.delete('/:id', protect, controller.deleteFileBackup);
 

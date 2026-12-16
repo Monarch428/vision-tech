@@ -169,3 +169,42 @@ test('unfinished backups expire and weekly schedules start backups', async () =>
   assert.ok(t.fake.calls[0][3].includes("-Folders 'Desktop'"));
   assert.equal(await runScheduledBackups(), 0, 'not again within a week');
 });
+
+test('a folder picked in the browser is uploaded by the page itself, on any system', async () => {
+  const auth = { Authorization: `Bearer ${t.tokens.user}` };
+  const begin = (name) => t.request('POST', '/file-backups/browser', { token: t.tokens.user, body: { name } });
+  const part = (id, index, bytes, headers = auth) => fetch(`${t.baseUrl}/file-backups/${id}/parts/${index}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', ...headers }, body: Buffer.from(bytes),
+  });
+  const status = (id, body, token = t.tokens.user) => t.request('POST', `/file-backups/${id}/status`, { token, body });
+
+  assert.equal((await begin('  ')).status, 400);
+  const first = await begin('Work/Projects');
+  assert.equal(first.status, 201, first.body?.message);
+  assert.deepEqual([first.body.backup.trigger, first.body.backup.folders, first.body.backup.status], ['browser', ['Work Projects'], 'running']);
+  assert.equal(t.fake.calls.filter((c) => c[0] === 'runScript').length, 0, 'nothing runs on the computer');
+  const id = first.body.backup.id;
+
+  // Only the signed-in owner can upload to it.
+  assert.equal((await part(id, 0, 'zip-', {})).status, 401);
+  assert.equal((await part(id, 0, 'zip-', { Authorization: `Bearer ${t.tokens.admin}` })).status, 404);
+  assert.equal((await part(id, 0, 'zip-')).status, 200);
+  assert.equal((await part(id, 1, 'bytes')).status, 200);
+  assert.equal((await status(id, { status: 'completed', parts: 2, fileCount: 5, skippedCount: 1 })).status, 200);
+  assert.equal((await part(id, 2, 'late')).status, 409, 'a finished backup takes no more parts');
+
+  const download = await fetch(`${t.baseUrl}/file-backups/${id}/download`, { headers: auth });
+  assert.equal(await download.text(), 'zip-bytes');
+
+  // Starting again abandons an upload that was left open (page closed).
+  const open = (await begin('Photos')).body.backup.id;
+  assert.equal((await part(open, 0, 'half')).status, 200);
+  const again = await begin('Photos');
+  assert.equal(again.status, 201);
+  assert.deepEqual([(await FileBackup.findById(open).lean()).status, (await FileBackup.findById(open).lean()).error], ['failed', 'The upload was interrupted.']);
+  assert.equal((await status(again.body.backup.id, { status: 'failed', error: 'cancelled' })).status, 200);
+
+  // The agent's script-run backups cannot be fed this way.
+  const agentRun = await start({ agentId: 'A-TEST-WIN', folders: ['Documents'] });
+  assert.equal((await part(agentRun.body.backup.id, 0, 'x')).status, 409);
+});
