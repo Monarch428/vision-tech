@@ -17,6 +17,8 @@ export interface OnboardingState {
   completed?: boolean;
   // How the automatic antivirus / backup installs are going on the customer's computers.
   installs?: Record<"antivirus" | "backup", "installing" | "installed" | "failed" | null>;
+  // When the install that is still running began (ISO time), or null.
+  installStarted?: Record<"antivirus" | "backup", string | null>;
   // What NVT installs by itself after the agent connects, per operating system.
   autoInstall?: Record<string, ("antivirus" | "backup")[]>;
 }

@@ -784,10 +784,13 @@ const getBitdefenderDownloadLink = async (req, res) => {
     if (error.rpcError) {
       console.error('[getBitdefenderDownloadLink] rpcError:', JSON.stringify(error.rpcError));
     }
-    return res.status(500).json({
+    // The customer is told what it means for them; the technical reason
+    // (logged above) is for staff. 403 = the API key is not allowed to use
+    // GravityZone's Packages API.
+    return res.status(502).json({
       success: false,
-      message: error.rpcError?.message || error.message,
-      debug: error.rpcError || null, // TEMPORARY — remove once fixed
+      code: 'ANTIVIRUS_DOWNLOAD_UNAVAILABLE',
+      message: 'The antivirus installer cannot be downloaded right now because our antivirus service did not allow it. This is a problem on our side, not with your computer, and it does not stop an automatic install that is already running. Please try again later or contact support.',
     });
   }
 };

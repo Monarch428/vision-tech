@@ -22,7 +22,7 @@ const isPaid = (user) => Boolean(user?.onboarding?.paidAt) || (user?.plan || 'fr
 // customer having to say so (and when a technician did the work).
 const detectSteps = async (userId) => {
   const [devices, antivirus, backup, schedule] = await Promise.all([
-    RmmDevice.find({ user: userId, removedAt: null }).select('autoInstall').lean(),
+    RmmDevice.find({ user: userId, removedAt: null }).select('autoInstall createdAt').lean(),
     DeviceAntivirus.exists({ user: userId, installStatus: 'installed' }),
     FileBackup.exists({ user: userId, status: 'completed' }),
     FileBackupSchedule.exists({ user: userId, enabled: true }),
@@ -33,7 +33,14 @@ const detectSteps = async (userId) => {
     const all = devices.map((device) => device.autoInstall?.[kind]?.status).filter(Boolean);
     return [kind, all.includes('installed') ? 'installed' : all.includes('failed') ? 'failed' : all.length ? 'installing' : null];
   }));
+  // When the install that is still running began, for the "started … ago" on the setup page.
+  const installStarted = Object.fromEntries(['antivirus', 'backup'].map((kind) => {
+    const running = devices.filter((device) => ['pending', 'started'].includes(device.autoInstall?.[kind]?.status));
+    const times = running.map((device) => new Date(device.autoInstall[kind].lastAttemptAt || device.createdAt).getTime());
+    return [kind, installs[kind] === 'installing' && times.length ? new Date(Math.min(...times)) : null];
+  }));
   return {
+    installStarted,
     detected: {
       agent: devices.length > 0,
       antivirus: Boolean(antivirus) || installs.antivirus === 'installed',
@@ -46,7 +53,7 @@ const detectSteps = async (userId) => {
 const getOnboardingState = async (userId) => {
   const user = await UserManagement.findById(userId).select('plan onboarding').lean();
   const ob = user?.onboarding || {};
-  const { detected, installs } = await detectSteps(userId);
+  const { detected, installs, installStarted } = await detectSteps(userId);
   const steps = Object.fromEntries(STEPS.map((step) => [step, Boolean(ob.steps?.[step]) || detected[step]]));
   // Accounts outside the flow still learn whether they have paid and set up a
   // computer, so the dashboard can offer them "Subscribe" / "Set up my computer".
@@ -76,6 +83,7 @@ const getOnboardingState = async (userId) => {
       : null,
     completed,
     installs,
+    installStarted,
     // Required here, not at the top: that module needs isPaid from this one.
     autoInstall: require('./protectionAutoInstall').autoInstallsByPlatform(),
   };

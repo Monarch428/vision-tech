@@ -256,6 +256,9 @@ test('antivirus and backup are installed automatically on a new customer compute
     await sync();
     assert.equal(installs().length, 6);
     assert.deepEqual([(await state('AV-TRACKED')).antivirus.status, (await state('AV-TRACKED')).backup.status], ['started', 'installed']);
+    // The setup page is told since when the running install has been going.
+    assert.ok(Date.now() - new Date((await onboarding()).installStarted.antivirus).getTime() < 60000);
+    assert.equal((await onboarding()).installStarted.backup, null);
     assert.deepEqual([(await onboarding()).installs.backup, (await onboarding()).steps.backup], ['installed', true]);
     t.fake.agentTasks['AV-TRACKED'][0].task_result = { last_run: new Date(), retcode: 1 };
     await sync();

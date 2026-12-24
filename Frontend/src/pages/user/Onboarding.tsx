@@ -59,6 +59,9 @@ function Prompt({ tone, title, text, buttons, press }: { tone: "blue" | "gray"; 
   );
 }
 
+// How long each automatic install usually takes.
+const WAIT = { antivirus: { text: "10–15 minutes", minutes: 15 }, backup: { text: "2–5 minutes", minutes: 5 } };
+
 function Stepper({ current }: { current: number }) {
   return (
     <ol className="mb-6 flex items-center gap-1 sm:gap-2">
@@ -87,6 +90,7 @@ export default function Onboarding() {
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [failureSeen, setFailureSeen] = useState("");
+  const [now, setNow] = useState(() => Date.now());
   const [appointment, setAppointment] = useState({ preferredAt: "", phone: "", notes: "" });
   const platform = detectInstaller().plat as Platform;
 
@@ -145,6 +149,7 @@ export default function Onboarding() {
   // next step by itself.
   const inSetup = Boolean(state?.paid && state.method && !state.completed);
   const antivirusPending = Boolean(state?.steps?.agent && !state.steps.antivirus);
+  const progress = JSON.stringify([state?.completed, state?.steps, state?.installs]);
   useEffect(() => {
     if (!inSetup) return;
     const timer = setInterval(async () => {
@@ -152,11 +157,14 @@ export default function Onboarding() {
         // Asks Bitdefender whether this computer has reported in yet.
         if (antivirusPending) await getBitdefenderInstallStatus().catch(() => null);
         const next = await getOnboarding(true);
-        setState((prev) => (prev && prev.completed === next.completed && JSON.stringify([prev.steps, prev.installs]) === JSON.stringify([next.steps, next.installs]) ? prev : next));
+        setNow(Date.now());
+        if (JSON.stringify([next.completed, next.steps, next.installs]) === progress) return;
+        setError(""); // a message about the step just left no longer applies
+        setState(next);
       } catch { /* try again on the next tick */ }
     }, 10000);
     return () => clearInterval(timer);
-  }, [inSetup, antivirusPending]);
+  }, [inSetup, antivirusPending, progress]);
 
   // What NVT installs by itself on this kind of computer once the agent is
   // connected; the customer is only told to wait for those.
@@ -224,17 +232,39 @@ export default function Onboarding() {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="install-failed-title">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
         <h2 id="install-failed-title" className="text-lg font-semibold text-black">Automatic install did not finish</h2>
-        <p className="mt-2 text-sm text-gray-600">Your {failedNames} {failed.length > 1 ? "were" : "was"} not installed automatically on your computer. Our team has been told. You can finish it here:</p>
-        <div className="mt-4 space-y-2">
-          <button onClick={retryFailed} disabled={!!busy} className={`${primaryBtn} w-full`}>{busy === "retry" ? "Starting…" : "Install it now"}</button>
-          {failed.includes("antivirus") && <button onClick={downloadAntivirus} disabled={!!busy} className={`${secondaryBtn} w-full`}>{busy === "antivirus" ? "Preparing…" : "Download the antivirus installer"}</button>}
-          <button onClick={() => { setFailureSeen(failed.join()); openSchedule(); }} className={`${secondaryBtn} w-full`}>Book a technician</button>
-        </div>
-        <p className="mt-3 text-xs text-gray-500">"Install it now" installs it through the management agent that is already on your computer — keep the computer switched on and online.</p>
-        <button onClick={() => setFailureSeen(failed.join())} className={`${linkBtn} mt-3`}>Close</button>
+        <p className="mt-2 text-sm text-gray-600">Your {failedNames} {failed.length > 1 ? "were" : "was"} not installed automatically on your computer. The installer started but did not finish — usually because the computer went offline or to sleep, or another antivirus blocked it. Our team has been told.</p>
+        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-600">{error}</p>}
+
+        <p className="mt-4 text-sm font-semibold text-black">Option 1 — Let us try again</p>
+        <p className="mt-1 text-xs text-gray-500">Installs it through the management agent that is already on your computer. Keep the computer switched on and online.</p>
+        <button onClick={retryFailed} disabled={!!busy} className={`${primaryBtn} mt-2 w-full`}>{busy === "retry" ? "Starting…" : "Install it now"}</button>
+
+        {failed.includes("antivirus") && (
+          <>
+            <p className="mt-4 text-sm font-semibold text-black">Option 2 — Install the antivirus yourself</p>
+            <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs text-gray-600">
+              <li>Download the installer with the button below.</li>
+              <li>Open the downloaded file{platform === "windows" ? <> and click <strong>Yes</strong> when Windows asks for permission</> : <> and follow the steps on screen</>}.</li>
+              <li>Wait until it says it has finished — about 10–15 minutes. Keep the computer online.</li>
+              <li>Come back to this page; it moves on by itself once the antivirus reports in.</li>
+            </ol>
+            <button onClick={downloadAntivirus} disabled={!!busy} className={`${secondaryBtn} mt-2 w-full`}>{busy === "antivirus" ? "Preparing…" : "Download the antivirus installer"}</button>
+          </>
+        )}
+
+        <p className="mt-4 text-sm font-semibold text-black">{failed.includes("antivirus") ? "Option 3" : "Option 2"} — Have a technician do it</p>
+        {failed.includes("backup") && <p className="mt-1 text-xs text-gray-500">The backup agent has no installer to download: use "Install it now" or a technician.</p>}
+        <button onClick={() => { setFailureSeen(failed.join()); openSchedule(); }} className={`${secondaryBtn} mt-2 w-full`}>Book a technician</button>
+        <button onClick={() => setFailureSeen(failed.join())} className={`${linkBtn} mt-4`}>Close</button>
       </div>
     </div>
   );
+
+  // Whole minutes since the running install began, or null when not known.
+  const waited = (kind: "antivirus" | "backup") => {
+    const started = state?.installStarted?.[kind];
+    return started ? Math.max(0, Math.floor((now - new Date(started).getTime()) / 60000)) : null;
+  };
 
   // Where the automatic install of this step stands, as reported by the computer.
   const installStatus = (kind: "antivirus" | "backup") => state?.installs?.[kind] === "failed" ? (
@@ -243,10 +273,25 @@ export default function Onboarding() {
       <button onClick={() => run("retry", () => retryInstall(kind))} disabled={!!busy} className={secondaryBtn}>{busy === "retry" ? "Starting…" : "Install it now"}</button>
     </div>
   ) : (
-    <p role="status" className="mt-3 flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-900">
-      <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-green-500" />
-      Installing on your computer…
-    </p>
+    <div role="status" className="mt-3 rounded-xl border-2 border-green-400 bg-green-50 p-4">
+      <div className="flex items-center gap-3">
+        <span className="h-7 w-7 shrink-0 animate-spin rounded-full border-4 border-green-200 border-t-green-600" />
+        <p className="text-base font-semibold text-green-950">Installing on your computer — please wait</p>
+      </div>
+      <p className="mt-3 text-sm font-medium text-green-950">This will take a few minutes, please be patient. It usually takes {WAIT[kind].text}.</p>
+      {waited(kind) !== null && (
+        <>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-green-200">
+            <div className="h-full rounded-full bg-green-600 transition-all" style={{ width: `${Math.min(95, Math.round((waited(kind)! / WAIT[kind].minutes) * 100))}%` }} />
+          </div>
+          <p className="mt-1 text-xs font-medium text-green-900">
+            {waited(kind)! < 1 ? "Just started" : `Started ${waited(kind)} minute${waited(kind) === 1 ? "" : "s"} ago`}
+            {waited(kind)! > WAIT[kind].minutes * 2 && " — this is taking longer than usual. You can keep waiting, or book a technician below."}
+          </p>
+        </>
+      )}
+      <p className="mt-3 text-sm text-green-900">You don't need to do anything: keep your computer switched on and connected to the internet, and leave this page open. It moves on by itself when the install is done. Thank you for your patience.</p>
+    </div>
   );
 
   const markDone = (step: OnboardingStep) => run(`${step}-done`, () => setOnboardingStep(step, true));
@@ -458,7 +503,7 @@ export default function Onboarding() {
                 <h2 className="mt-2 text-sm font-semibold text-black">Step 2 — Antivirus</h2>
                 {auto.includes("antivirus") ? (
                   <>
-                    <p className="mt-1 text-sm text-gray-600"><strong>We are installing Bitdefender on your computer for you.</strong> Please keep it switched on and online — this takes about 10–15 minutes, and this page moves on by itself when it is done.{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}</p>
+                    <p className="mt-1 text-sm text-gray-600"><strong>We are installing Bitdefender on your computer for you.</strong>{macApproval && <> When your Mac asks, allow Bitdefender in System Settings.</>}</p>
                     {installStatus("antivirus")}
                     <p className="mt-3 text-sm text-gray-600">Would rather install it yourself? Download it and run the installer.</p>
                   </>
@@ -477,7 +522,7 @@ export default function Onboarding() {
                 <p className="text-sm font-medium text-green-700">✓ Agent and antivirus are taken care of.</p>
                 <h2 className="mt-2 text-sm font-semibold text-black">Step 3 — Backup agent</h2>
                 {auto.includes("backup")
-                  ? <><p className="mt-1 text-sm text-gray-600"><strong>We are installing your backup agent for you.</strong> Please keep your computer switched on and online — there is nothing to download.</p>{installStatus("backup")}</>
+                  ? <><p className="mt-1 text-sm text-gray-600"><strong>We are installing your backup agent for you.</strong> There is nothing to download.</p>{installStatus("backup")}</>
                   : <p className="mt-1 text-sm text-gray-600">Your backup runs through the agent you have just installed — there is nothing more to download.</p>}
                 <p className="mt-2 text-sm text-gray-600">You can choose which folders to back up on the <strong>Backup</strong> page, in the menu on the left.</p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
